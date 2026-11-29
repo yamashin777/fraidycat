@@ -3977,6 +3977,8 @@ function openModal(){
   showModal = true;
   formData = {name:'',url:'',platform:'RSS/ブログ',freq:'6時間',tags:'',memo:'',colorIdx: Math.floor(Math.random()*COLORS.length), markColor:null};
   renderModal();
+  // 開いたらすぐURLを入力（貼り付け）できるよう、URL欄にカーソルを置く
+  document.getElementById('f-url')?.focus();
 }
 function closeModal(){ showModal=false; document.getElementById('modalContainer').innerHTML=''; }
 
