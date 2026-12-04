@@ -2051,17 +2051,18 @@ function renderFollowCard(f){
       return ['x', 'instagram', 'tiktok'].map(k => {
         // YouTubeから消えたURLは欄に残し、「削除」の印と「残す」「消す」のボタンを出す
         const rm = snsRemovedOf(f, k);
-        const state = (k in manual) ? (manual[k] ? '手動' : '非表示') : (auto[k] ? '自動' : '');
+        const kept = snsKeptRemovedOf(f, k);
+        const state = kept ? `YouTubeから削除・残した（${snsRemovedDate(kept)}）` : (k in manual) ? (manual[k] ? '手動' : '非表示') : (auto[k] ? '自動' : '');
         return `<div class="fc-tag-row">
       <span class="fc-freq-label">${SNS_ICONS[k].label}：</span>
-      <input class="fc-tag-input${rm ? ' fc-sns-input-removed' : ''}" id="sns-input-${k}-${f.id}"
+      <input class="fc-tag-input${rm || kept ? ' fc-sns-input-removed' : ''}" id="sns-input-${k}-${f.id}"
         value="${esc(sns[k] || (rm ? rm.url : ''))}"
         placeholder="${k === 'tiktok' ? '@ユーザー名' : 'ユーザー名'} またはURL（空欄で非表示）"
         title="空欄にして確定するとこのSNSは表示しません"
         data-blur="1" data-action="changeSns" data-args="${dargs([f.id, k, '@value'])}"
         data-enter-blur="1">
       ${rm ? `<span class="fc-sns-state fc-sns-state-removed" title="${snsRemovedDate(rm)}の確認で、YouTubeのチャンネルにこのリンクが無くなっていました">YouTubeから削除（${snsRemovedDate(rm)}）</span>
-      <button class="fc-copy-btn" data-click="1" data-action="keepRemovedSns" data-args="${dargs([f.id, k])}" title="このリンクを手動の設定として残し、アイコンも今まで通り表示する">残す</button>
+      <button class="fc-copy-btn" data-click="1" data-action="keepRemovedSns" data-args="${dargs([f.id, k])}" title="このリンクを手動の設定として残す（取り消し線・薄いアイコンの「削除」の見た目のまま表示し続ける）">残す</button>
       <button class="fc-copy-btn" data-click="1" data-action="dropRemovedSns" data-args="${dargs([f.id, k])}" title="このリンクとアイコンの表示をやめる">消す</button>`
         : state ? `<span class="fc-sns-state">${state}</span>` : ''}
       ${(k in manual) ? `<button class="fc-copy-btn" data-click="1" data-action="resetSns" data-args="${dargs([f.id, k])}" title="手動の設定をやめて自動で見つかったものに戻す">自動に戻す</button>` : ''}
@@ -5721,7 +5722,14 @@ function mergeSnsRemoved(f, r){
   if(next) f.snsRemoved = next; else delete f.snsRemoved;
   return true;
 }
-// 設定パネルの「残す」：消えたURLを手動の設定として残し、アイコンも今まで通り表示する
+// 「残す」を選んだ、YouTubeから消えたSNSリンク（手動の設定が残したURLのままのもの）。
+// 取り消し線・薄いアイコンの「削除」の見た目のまま表示し続けるために使う。無ければnull
+function snsKeptRemovedOf(f, key){
+  const e = (f.snsRemoved || {})[key];
+  if(!e || !e.done || !e.kept) return null;
+  return (f.snsManual || {})[key] === e.url ? e : null;
+}
+// 設定パネルの「残す」：消えたURLを手動の設定として残す（見た目は「削除」の印のまま）
 function keepRemovedSns(id, key){
   const f = follows.find(x => x.id === id);
   const e = f && snsRemovedOf(f, key);
@@ -5732,7 +5740,7 @@ function keepRemovedSns(id, key){
   f.snsRemoved = {...f.snsRemoved, [key]: {...e, done: true, kept: true, doneAt: Date.now()}};
   save();
   render();
-  showToast(`${SNS_ICONS[key].label}のリンクを残しました（手動の設定になります）`, 2500);
+  showToast(`${SNS_ICONS[key].label}のリンクを残しました（取り消し線の表示のまま残ります）`, 2500);
 }
 // 設定パネルの「消す」：消えたURLの表示をやめる（他端末で印が付き直らないよう、消した記録は残す）
 function dropRemovedSns(id, key){
@@ -5917,7 +5925,7 @@ function renderNotifList(){
         <a class="notif-url" href="${esc(it.e.url)}" target="_blank" rel="noopener">${esc(it.e.url)}</a>
       </div>
       <div class="notif-actions">${it.open
-        ? `<button class="fc-copy-btn" data-click="1" data-action="keepRemovedSns" data-args="${dargs([it.f.id, it.k])}" title="このリンクを手動の設定として残し、アイコンも今まで通り表示する">残す</button>
+        ? `<button class="fc-copy-btn" data-click="1" data-action="keepRemovedSns" data-args="${dargs([it.f.id, it.k])}" title="このリンクを手動の設定として残す（取り消し線・薄いアイコンの「削除」の見た目のまま表示し続ける）">残す</button>
            <button class="fc-copy-btn" data-click="1" data-action="dropRemovedSns" data-args="${dargs([it.f.id, it.k])}" title="このリンクとアイコンの表示をやめる">消す</button>`
         : `<span class="fc-sns-state">${it.e.kept ? '残した' : '消した'}${it.e.doneAt ? `（${snsRemovedDate(it.e, 'doneAt')}）` : ''}</span>`}
       </div>
@@ -6077,10 +6085,14 @@ function snsIconsHtml(f){
   if(!keys.length) return '';
   return `<div class="fc-sns">${keys.map(k => {
     // YouTubeから消えたリンクは、薄くして赤い印を付けて表示する（設定パネルで「残す」「消す」を選ぶまで）
-    const rm = sns[k] ? null : snsRemovedOf(f, k);
+    const pending = sns[k] ? null : snsRemovedOf(f, k);
+    // 「残す」を選んだものも、YouTubeから消えたことが分かるよう同じ見た目で表示し続ける
+    const rm = pending || snsKeptRemovedOf(f, k);
     const url = sns[k] || rm.url;
     // 消えたリンクは、マウスを合わせるとすぐ出る説明（showSnsRemovedTip）で知らせる
-    const title = rm ? `⚠ SNSリンクの削除を検知（${snsRemovedDate(rm)}）：YouTubeのチャンネルから、この${SNS_ICONS[k].label}のリンクが無くなっていました。設定パネルで「残す」「消す」を選べます` : `${SNS_ICONS[k].label}を開く`;
+    const title = pending ? `⚠ SNSリンクの削除を検知（${snsRemovedDate(rm)}）：YouTubeのチャンネルから、この${SNS_ICONS[k].label}のリンクが無くなっていました。設定パネルで「残す」「消す」を選べます`
+      : rm ? `${SNS_ICONS[k].label}を開く（${snsRemovedDate(rm)}にYouTubeのチャンネルから無くなったリンクを、「残す」で残しています）`
+      : `${SNS_ICONS[k].label}を開く`;
     return `<a class="fc-sns-link fc-sns-${k}${rm ? ' fc-sns-removed' : ''}" href="${esc(url)}" target="_blank" rel="noopener" ${rm ? `data-sns-tip="${title}"` : `title="${title}"`} aria-label="${title}">${SNS_ICONS[k].svg.replace(/fcSnsIgGrad/g, 'fcSnsIgGrad' + (++snsSvgSeq))}</a>`;
   }).join('')}</div>`;
 }
