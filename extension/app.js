@@ -693,6 +693,7 @@ function mergeAutoFieldsFromRemote(remoteList){
       c = true;
     } else if(f.snsDesc === undefined && r.snsDesc !== undefined){ f.snsDesc = r.snsDesc; f.snsHubDesc = r.snsHubDesc; c = true; }
     if(mergeSnsRemoved(f, r)) c = true;
+    if(mergeIconChanges(f, r)) c = true;
     if(newer(r.yuturaCheckedAt, f.yuturaCheckedAt)){ f.yuturaId = r.yuturaId; f.yuturaCheckedAt = r.yuturaCheckedAt; f.yuturaCheckVer = r.yuturaCheckVer; c = true; }
     if(r.memoTitles && Object.keys(r.memoTitles).some(u => !(f.memoTitles || {})[u])){
       f.memoTitles = {...r.memoTitles, ...(f.memoTitles || {})}; c = true;
@@ -4827,7 +4828,7 @@ function exportJSON(){
       subscriberCount: f.subscriberCount, subscriberFetchedAt: f.subscriberFetchedAt,
       iconUrl: f.iconUrl,
       // 自動で集めた情報（無くても次回自動で取り直されるが、バックアップとして含める）
-      yuturaId: f.yuturaId, snsAbout: f.snsAbout, snsDesc: f.snsDesc, snsManual: f.snsManual, snsRemoved: f.snsRemoved, snsAskDismissed: f.snsAskDismissed,
+      yuturaId: f.yuturaId, snsAbout: f.snsAbout, snsDesc: f.snsDesc, snsManual: f.snsManual, snsRemoved: f.snsRemoved, snsAskDismissed: f.snsAskDismissed, iconChanges: f.iconChanges,
     }))
   };
   const json = JSON.stringify(data, null, 2);
@@ -5311,7 +5312,7 @@ async function refreshChannelInfo(){
         const item = itemMap[chId];
         if(!item){ if(f.snsDesc === undefined) f.snsDesc = {}; return; } // 削除済み等で取れないチャンネルを毎回取り直さない
         const iconUrl = item.snippet?.thumbnails?.default?.url;
-        if(iconUrl && !f.iconManual) f.iconUrl = iconUrl;
+        if(iconUrl && !f.iconManual){ noteIconChange(f, f.iconUrl, iconUrl); f.iconUrl = iconUrl; }
         f.iconCheckedAt = Date.now();
         // チャンネル説明文に書かれたSNS（X・Instagram・TikTok）のURLも拾う（snsIconsHtml参照）
         const snsBefore = f.snsDesc === undefined ? null : snsAutoOf(f);
@@ -5346,7 +5347,7 @@ function refreshIconAfterError(id){
   f.iconUrl = null; // fetchIconForFollowは未取得のものだけ取りに行くため
   fetchIconForFollow(f).then(()=>{
     if(!f.iconUrl) f.iconUrl = oldUrl; // 取れなかった場合は元に戻す
-    else if(f.iconUrl !== oldUrl){ f.iconCheckedAt = Date.now(); debouncedRender(); }
+    else if(f.iconUrl !== oldUrl){ noteIconChange(f, oldUrl, f.iconUrl); f.iconCheckedAt = Date.now(); debouncedRender(); }
   });
 }
 
@@ -5782,7 +5783,7 @@ function snsUnreadCount(){
 function updateNotifBadge(){
   // 未確認の「久しぶり」＋まだ見ていない「SNSリンクの削除」
   // ＋最新動画の説明欄のSNSで、どれが本人のものか選んでほしいもの（選ぶまで出し続ける）
-  const n = revivals.length + snsUnreadCount() + snsAskItems().length;
+  const n = revivals.length + snsUnreadCount() + snsAskItems().length + iconUnreadCount();
   for(const id of ['notifBadge', 'notifBadgeMobile']){
     const el = document.getElementById(id);
     if(!el) continue;
@@ -5801,15 +5802,17 @@ function setNotifTab(tab){
   m.querySelectorAll('.notif-tab').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
   m.querySelector('#notifPaneRevival').style.display = tab === 'revival' ? '' : 'none';
   m.querySelector('#notifPaneSns').style.display = tab === 'sns' ? '' : 'none';
+  m.querySelector('#notifPaneIcon').style.display = tab === 'icon' ? '' : 'none';
 }
 function updateNotifTabCounts(rvNew, snsOpen){
   const set = (id, n) => { const el = document.getElementById(id); if(el){ el.textContent = n; el.style.display = n ? 'inline-flex' : 'none'; } };
   set('notifTabCountRevival', rvNew);
   set('notifTabCountSns', snsOpen);
+  set('notifTabCountIcon', iconUnreadCount());
 }
 // tab: 開くタブ。省略時は未確認の通知がある方（両方なら「久しぶり更新」）
 function openNotifications(tab){
-  if(tab !== 'revival' && tab !== 'sns') tab = revivals.length ? 'revival' : (snsUnreadCount() || snsAskItems().length) ? 'sns' : notifTab;
+  if(tab !== 'revival' && tab !== 'sns' && tab !== 'icon') tab = revivals.length ? 'revival' : (snsUnreadCount() || snsAskItems().length) ? 'sns' : iconUnreadCount() ? 'icon' : notifTab;
   let m = document.getElementById('notifModal');
   if(!m){
     m = document.createElement('div');
@@ -5825,6 +5828,7 @@ function openNotifications(tab){
       <div class="notif-tabs">
         <button class="notif-tab" data-tab="revival" data-click="1" data-action="setNotifTab" data-args='["revival"]'>🎉 久しぶり更新<span class="notif-tab-count" id="notifTabCountRevival"></span></button>
         <button class="notif-tab" data-tab="sns" data-click="1" data-action="setNotifTab" data-args='["sns"]'>⚠ SNS<span class="notif-tab-count" id="notifTabCountSns"></span></button>
+        <button class="notif-tab" data-tab="icon" data-click="1" data-action="setNotifTab" data-args='["icon"]'>🖼 アイコン変更<span class="notif-tab-count" id="notifTabCountIcon"></span></button>
       </div>
       <div style="overflow-y:auto;flex:1;min-height:0">
         <div id="notifPaneRevival">
@@ -5852,6 +5856,13 @@ function openNotifications(tab){
           <div id="snsAskBody"></div>
           <div id="notifBody" style="border-top:1px solid var(--border)"></div>
         </div>
+        <div id="notifPaneIcon" style="display:none">
+          <div class="notif-desc">
+            登録しているチャンネルが、YouTubeのアイコン（プロフィール画像）を変えた時の通知です（1日1回確認）。
+            左が前のアイコン、右が新しいアイコンです。チャンネル名を押すと設定パネルが開きます。
+          </div>
+          <div id="iconChangeBody" style="border-top:1px solid var(--border)"></div>
+        </div>
       </div>
     </div>`;
     document.body.appendChild(m);
@@ -5866,14 +5877,147 @@ function openNotifications(tab){
   renderRevivalHistory();
   updateNotifTabCounts(revivals.length, snsUnreadCount() + snsAskItems().length);
   renderNotifList();
+  renderIconChangeList();
   revivalNoticeClosed = true;
   if(revivals.length) dismissAllRevivals();
-  notifSeenAt = snsRemovedNoticeClosedAt = Date.now();
+  notifSeenAt = snsRemovedNoticeClosedAt = iconNoticeClosedAt = Date.now();
   try{
     localStorage.setItem('fraidycat_notif_seen', String(notifSeenAt));
     localStorage.setItem('fraidycat_sns_removed_notice_closed', String(snsRemovedNoticeClosedAt));
+    localStorage.setItem('fraidycat_icon_notice_closed', String(iconNoticeClosedAt));
   }catch(e){}
   renderSnsRemovedNotice();
+}
+/* ── チャンネルのアイコン変更の通知 ──
+   1日1回のアイコン確認（refreshChannelInfo）で画像が変わっていたら、新旧のアイコンを
+   follow.iconChanges（新しい順・最大3件）に記録し、画面右下のカードと「🔔 通知」で知らせる。
+   前のアイコンの画像はYouTube側でいずれ消えるため、見つけた時に画像そのもの（数KB）を
+   取り込んで残す（oldData）。取り込めなかった時はURLで表示する。GitHub同期で他端末にも共有。 */
+let iconNoticeClosedAt = 0;
+try{ iconNoticeClosedAt = Number(localStorage.getItem('fraidycat_icon_notice_closed')) || 0; }catch(e){}
+// 同じ画像でも大きさの指定（=s88…）やサーバー名が違うことがあるので、画像の本体部分で比べる
+function iconKeyOf(u){ return String(u || '').replace(/^https?:\/\/[^/]+\//, '').split('=')[0]; }
+// 画像を取り込んで文字列（data URL）にする。fetchで取りに行くとYouTubeの画像サーバーに
+// 断られる（429）ことがあるため、画面に表示する時と同じ<img>で読み込んでcanvasに描き写す
+function imageToDataUrl(url){
+  return new Promise(res => {
+    const im = new Image();
+    im.crossOrigin = 'anonymous';
+    im.referrerPolicy = 'no-referrer';
+    const t = setTimeout(() => res(null), 15000);
+    im.onload = () => {
+      clearTimeout(t);
+      try{
+        const c = document.createElement('canvas');
+        c.width = Math.min(im.naturalWidth, 176) || 88;
+        c.height = Math.round(c.width * (im.naturalHeight / im.naturalWidth)) || 88;
+        c.getContext('2d').drawImage(im, 0, 0, c.width, c.height);
+        res(c.toDataURL('image/jpeg', 0.85));
+      }catch(e){ res(null); }
+    };
+    im.onerror = () => { clearTimeout(t); res(null); };
+    im.src = url;
+  });
+}
+function noteIconChange(f, oldUrl, newUrl){
+  if(!oldUrl || !newUrl || iconKeyOf(oldUrl) === iconKeyOf(newUrl)) return false;
+  const e = {old: oldUrl, new: newUrl, at: Date.now()};
+  f.iconChanges = [e, ...(f.iconChanges || [])].slice(0, 3);
+  imageToDataUrl(oldUrl).then(d => {
+    if(!d) return;
+    e.oldData = d;
+    save(true, false);
+    renderIconChangeNotice();
+    renderIconChangeList();
+  });
+  return true;
+}
+// 他端末の記録を取り込む（同じ変更は1つにまとめ、取り込んだ画像がある方を残す）。変わったらtrue
+function mergeIconChanges(f, r){
+  if(!Array.isArray(r.iconChanges) || !r.iconChanges.length) return false;
+  const map = new Map((f.iconChanges || []).map(e => [iconKeyOf(e.new) + '|' + iconKeyOf(e.old), e]));
+  let c = false;
+  for(const e of r.iconChanges){
+    const k = iconKeyOf(e.new) + '|' + iconKeyOf(e.old);
+    const mine = map.get(k);
+    if(!mine){ map.set(k, e); c = true; }
+    else if(!mine.oldData && e.oldData){ mine.oldData = e.oldData; c = true; }
+  }
+  if(c) f.iconChanges = [...map.values()].sort((a, b) => b.at - a.at).slice(0, 3);
+  return c;
+}
+function iconChangeItems(){
+  const items = [];
+  for(const f of follows) for(const e of (f.iconChanges || [])) items.push({f, e});
+  return items.sort((a, b) => b.e.at - a.e.at);
+}
+function iconUnreadCount(){
+  return iconChangeItems().filter(it => it.e.at > notifSeenAt).length;
+}
+function iconPairHtml(e, size){
+  const img = (src, label) => `<span class="ic-img" style="width:${size}px;height:${size}px" title="${label}">
+    <img src="${esc(src)}" alt="${label}" data-error-action="hideSelf"><span class="ic-img-na">表示<br>不可</span></span>`;
+  return `<span class="ic-pair">${img(e.oldData || e.old, '前のアイコン')}<span class="ic-arrow">→</span>${img(e.new, '新しいアイコン')}</span>`;
+}
+function closeIconChangeNotice(){
+  iconNoticeClosedAt = Date.now();
+  try{ localStorage.setItem('fraidycat_icon_notice_closed', String(iconNoticeClosedAt)); }catch(e){}
+  renderIconChangeNotice();
+}
+function renderIconChangeNotice(){
+  const items = iconChangeItems().filter(it => it.e.at > Math.max(iconNoticeClosedAt, notifSeenAt));
+  let box = document.getElementById('iconChangeNotice');
+  if(!items.length){ if(box) box.remove(); return; }
+  if(!box){
+    box = document.createElement('div');
+    box.id = 'iconChangeNotice';
+    box.className = 'rv-notice ic-notice';
+    box.setAttribute('role', 'status');
+    box.setAttribute('aria-live', 'polite');
+    document.body.appendChild(box);
+  }
+  const shown = items.slice(0, 3);
+  const rest = items.length - shown.length;
+  box.innerHTML = `
+    <div class="rv-notice-head">
+      <span class="rv-notice-title">🖼 アイコンが変わりました（${items.length}件）</span>
+      <button class="rv-notice-x" data-click="1" data-action="closeIconChangeNotice" title="この通知を閉じる（「🔔 通知」から後で確認できます）" aria-label="通知を閉じる">✕</button>
+    </div>
+    <div class="rv-notice-list">${shown.map(it => `
+      <div class="rv-notice-item">
+        ${iconPairHtml(it.e, 36)}
+        <div class="rv-notice-text">
+          <span class="rv-name" data-click="1" data-action="openFollowPanel" data-args="[${it.f.id}]" title="このチャンネルの設定パネルを開く">${esc(it.f.name)}</span>
+          <span class="rv-title">${snsRemovedDate(it.e)}に変更</span>
+        </div>
+      </div>`).join('')}
+    </div>
+    <div class="rv-notice-foot">
+      ${rest > 0 ? `<span class="rv-notice-more">ほか${rest}件</span>` : ''}
+      <button class="rv-notice-open" data-click="1" data-action="openNotifications" data-args='["icon"]'>通知を見る</button>
+    </div>`;
+  // 他の通知カードが出ていれば、その上に重ねずに並べる
+  let bottom = null;
+  for(const id of ['revivalNotice', 'snsRemovedNotice']){
+    const el = document.getElementById(id);
+    if(el && el !== box){ const b = parseFloat(getComputedStyle(el).bottom) + el.offsetHeight + 8; if(bottom == null || b > bottom) bottom = b; }
+  }
+  box.style.bottom = bottom != null ? `${bottom}px` : '';
+}
+function renderIconChangeList(){
+  const body = document.getElementById('iconChangeBody');
+  if(!body) return;
+  const items = iconChangeItems();
+  if(!items.length){ body.innerHTML = `<div class="notif-empty">通知はありません</div>`; return; }
+  body.innerHTML = items.map(it => `
+    <div class="notif-item">
+      <span class="notif-date">${snsRemovedDate(it.e)}</span>
+      ${iconPairHtml(it.e, 48)}
+      <div class="notif-text">
+        <div><span class="notif-kind">アイコン変更</span>${it.e.at > notifListSeenAt ? '<span class="notif-new">未読</span>' : ''}</div>
+        <div><span class="rv-name" data-click="1" data-action="openFollowFromNotif" data-args="[${it.f.id}]" title="このチャンネルの設定パネルを開く">${esc(it.f.name)}</span> のアイコンが変わりました</div>
+      </div>
+    </div>`).join('');
 }
 function openNotificationsMobile(){ openNotifications(); closeDrawer(); }
 function closeNotifications(){
@@ -5946,6 +6090,7 @@ function closeSnsRemovedNotice(){
 }
 function renderSnsRemovedNotice(){
   updateNotifBadge();
+  renderIconChangeNotice();
   const items = [];
   for(const f of follows){
     const keys = ['x', 'instagram', 'tiktok'].filter(k => snsRemovedOf(f, k));
