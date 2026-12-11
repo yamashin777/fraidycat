@@ -5156,6 +5156,22 @@ if(hasChromeStorage){
     fraidycat_gh_sync: ghSyncEnabled,
   });
 }
+// ── 起動処理より後ろで宣言していた変数・定数 ──
+// 起動時の render() などから参照されるため、起動処理より前に宣言しておく。
+// （後ろに置くと「宣言前に使った」エラーで起動処理が途中で止まり、
+//   それ以降の宣言がすべて使えなくなって、全チャンネルの取得が失敗していた）
+let channelInfoRefreshing = false;
+const yuturaSleep = ms => new Promise(r => setTimeout(r, ms));
+const SNS_VIDEO_POSTS = 5;
+const snsHandleOf = url => String(url || '').replace(/\/+$/, '').split('/').pop().replace(/^@/, '').toLowerCase();
+const SNS_HUB_OWN_ACCOUNTS = new Set([
+  'https://x.com/litlink_jp', 'https://www.instagram.com/litlink_jp/', 'https://www.tiktok.com/@litlink_jp',
+  'https://x.com/linktree_', 'https://www.instagram.com/linktree_/', 'https://www.tiktok.com/@linktree',
+]);
+let notifTab = 'revival';
+let iconNoticeClosedAt = 0;
+try{ iconNoticeClosedAt = Number(localStorage.getItem('fraidycat_icon_notice_closed')) || 0; }catch(e){}
+
 searchQuery = '';
 render();
 setStatus('idle','準備完了');
@@ -5276,7 +5292,6 @@ if(follows.length){
    チャンネル側でアイコンが変更された時に追随できるよう、アイコンは1日1回確認する
    （channels.listは50件で1ユニットのため、500件超でも1日の無料枠1万に対してごくわずか）。
    手動で設定したアイコン（iconManual）は上書きしない。 */
-let channelInfoRefreshing = false;
 async function refreshChannelInfo(){
   if(!ytApiKey || channelInfoRefreshing) return;
   const SUB_MAX_AGE = 30 * 24 * 60 * 60 * 1000; // 登録者数は30日で再取得
@@ -5382,7 +5397,6 @@ async function yuturaFetchText(url){
   if(!r.ok) throw new Error(`HTTP ${r.status}`);
   return r.text();
 }
-const yuturaSleep = ms => new Promise(r => setTimeout(r, ms));
 
 // 成功（見つかった／見つからなかった）なら true、通信エラーなら false
 async function resolveYuturaId(f){
@@ -5551,8 +5565,6 @@ function findAllSnsHubUrls(text){
    lit.link等のまとめページも同じ基準で本人のものを決め、拡張機能がたどる（resolveSnsFromAbout）。
    動画一覧（posts）から毎回同じ結果が出るので、各端末で計算する。人が選んだ結果は snsManual
    （手動の設定）に、「どれでもない」は snsAskDismissed に入れて同期する。 */
-const SNS_VIDEO_POSTS = 5;
-const snsHandleOf = url => String(url || '').replace(/\/+$/, '').split('/').pop().replace(/^@/, '').toLowerCase();
 function snsFromVideos(f){
   const posts = (f.posts || []).filter(p => p && p.description).slice(0, SNS_VIDEO_POSTS);
   const n = posts.length;
@@ -5674,10 +5686,6 @@ function findSnsHubUrl(text){
   return (/^https?:\/\//i.test(m[0]) ? m[0] : 'https://' + m[0]).replace(/^http:\/\//i, 'https://');
 }
 // リンクまとめサービス自身の公式アカウント（ページのフッター等に載っていることがあるため除外）
-const SNS_HUB_OWN_ACCOUNTS = new Set([
-  'https://x.com/litlink_jp', 'https://www.instagram.com/litlink_jp/', 'https://www.tiktok.com/@litlink_jp',
-  'https://x.com/linktree_', 'https://www.instagram.com/linktree_/', 'https://www.tiktok.com/@linktree',
-]);
 // チャンネル自身（説明文＋概要ページのリンク欄）に載っているSNS
 function snsAutoProfileOf(f){
   return {...(f.snsDesc || {}), ...(f.snsAbout || {})};
@@ -5794,7 +5802,6 @@ function updateNotifBadge(){
   if(m && m.style.display !== 'none') renderNotifList();
 }
 // 「🔔 通知」のタブ（revival: 久しぶり更新 / sns: SNSリンクの削除）
-let notifTab = 'revival';
 function setNotifTab(tab){
   notifTab = tab;
   const m = document.getElementById('notifModal');
@@ -5893,8 +5900,6 @@ function openNotifications(tab){
    follow.iconChanges（新しい順・最大3件）に記録し、画面右下のカードと「🔔 通知」で知らせる。
    前のアイコンの画像はYouTube側でいずれ消えるため、見つけた時に画像そのもの（数KB）を
    取り込んで残す（oldData）。取り込めなかった時はURLで表示する。GitHub同期で他端末にも共有。 */
-let iconNoticeClosedAt = 0;
-try{ iconNoticeClosedAt = Number(localStorage.getItem('fraidycat_icon_notice_closed')) || 0; }catch(e){}
 // 同じ画像でも大きさの指定（=s88…）やサーバー名が違うことがあるので、画像の本体部分で比べる
 function iconKeyOf(u){ return String(u || '').replace(/^https?:\/\/[^/]+\//, '').split('=')[0]; }
 // 画像を取り込んで文字列（data URL）にする。fetchで取りに行くとYouTubeの画像サーバーに
