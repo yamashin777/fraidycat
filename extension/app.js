@@ -1504,6 +1504,8 @@ function jitterRatio(id){
   return (h % 10000) / 10000;
 }
 
+// まだ動画を1件も取得できていない（登録直後・取得失敗が続いている等）
+function neverFetched(f){ return !(f.posts && f.posts.length); }
 function shouldRefetch(f){
   if(f.suspended) return false;
   const interval = FREQ_INTERVAL[f.freq];
@@ -4946,7 +4948,8 @@ function importJSON(event){
 
 setInterval(()=>{
   // 5分ごとにチェック（60秒から延長）
-  follows.forEach(f=>{ if(shouldRefetch(f)) enqueueFetch(f, false); });
+  // 動画を1件も取得できていないチャンネル（登録直後など）は最優先で取得する
+  follows.forEach(f=>{ if(shouldRefetch(f)) enqueueFetch(f, false, neverFetched(f)); });
 }, 5 * 60 * 1000);
 
 /* エラー一覧表示 */
@@ -5278,11 +5281,17 @@ if(typeof document !== 'undefined'){
 }
 /* 初回フェッチ: キューに順番に追加（setTimeoutを大量生成しない） */
 if(follows.length){
-  const toFetch = follows.filter(f => shouldRefetch(f));
+  // 動画を1件も取得できていないチャンネル（登録直後など）は一覧の順番に関係なく先に取得する
+  // （取得待ちが数百件あると、一覧の最後にある新規登録分が十数分後まで後回しになっていたため）
+  const due = follows.filter(f => shouldRefetch(f));
+  // 順番: 一度も取得していない（登録直後）→ 動画0件のまま → それ以外
+  const rank = f => !f.lastFetched && neverFetched(f) ? 0 : neverFetched(f) ? 1 : 2;
+  const toFetch = due.map((f, i) => [rank(f), i, f]).sort((x, y) => x[0] - y[0] || x[1] - y[1]).map(x => x[2]);
   let idx = 0;
   function scheduleNext(){
     if(idx >= toFetch.length) return;
-    enqueueFetch(toFetch[idx++], false);
+    const f = toFetch[idx++];
+    enqueueFetch(f, false, neverFetched(f));
     setTimeout(scheduleNext, 2000);
   }
   setTimeout(scheduleNext, 1000);
