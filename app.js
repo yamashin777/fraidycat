@@ -592,6 +592,10 @@ async function loadFromGitHub(){
       console.log('tagOrder set to:', tagOrder.length, tagOrder.slice(0,3));
     }
     mergeDeletedIds(decoded.deletedIds);
+    // GitHub側より新しい取得結果（動画・アイコン等）がこの端末にあれば、読み込み後に戻す。
+    // （GitHubへのアップロードは最大10分おきにまとめて行うため、その前に拡張機能を更新・
+    //   再読み込みすると、古いGitHub側のデータで取得済みの動画やアイコンが消えていた）
+    const localBeforePull = follows;
     follows = followsData.filter(f => !deletedIds[f.id]).map(f=>({
       ...f,
       freq: migrateFreq(f.freq),
@@ -603,6 +607,7 @@ async function loadFromGitHub(){
       loading: false,
       error: f.error||null,
     }));
+    if(localBeforePull.length) mergeAutoFieldsFromRemote(localBeforePull);
 
     // 久しぶり履歴は他端末の分と統合する（linkで重複排除しつつ両方の内容を残す）
     if(Array.isArray(decoded.revivalHistory) && decoded.revivalHistory.length){
