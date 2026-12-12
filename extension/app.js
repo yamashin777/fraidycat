@@ -4733,7 +4733,12 @@ function advSetState(key, value){
   renderAdvSearch();
 }
 function advSetPosted(value){ if(advDraft){ advDraft.posted = value; updateAdvCount(); } }
-function advReset(){ advDraft = advSearchEmpty(); renderAdvSearch(); }
+// 条件をクリア: 入力欄も含めて空にし、一覧の絞り込みもその場で解除する（画面は開いたまま）
+function advReset(){
+  advDraft = advSearchEmpty();
+  renderAdvSearch(false);
+  if(advSearch){ advSearch = null; updateAdvButton(); renderMain(); }
+}
 function updateAdvCount(){
   const el = document.getElementById('adv-count');
   if(!el || !advDraft) return;
@@ -4764,11 +4769,11 @@ function updateAdvButton(){
     if(c) c.textContent = n ? n : '';
   });
 }
-function renderAdvSearch(){
+function renderAdvSearch(keepInputs = true){
   const a = advDraft;
   if(!a) return;
-  // 入力中の文字は画面を描き直しても残す
-  ['kw', 'exclude', 'regFrom', 'regTo', 'subMin', 'subMax', 'durMin', 'durMax', 'iconFrom', 'iconTo'].forEach(k => {
+  // 入力中の文字は画面を描き直しても残す（条件をクリアした時は残さない）
+  if(keepInputs) ['kw', 'exclude', 'regFrom', 'regTo', 'subMin', 'subMax', 'durMin', 'durMax', 'iconFrom', 'iconTo'].forEach(k => {
     const el = document.getElementById('adv-' + k);
     if(el) a[k] = el.value;
   });
