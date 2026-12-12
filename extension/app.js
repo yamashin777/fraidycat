@@ -362,6 +362,9 @@ let showModal = false;
 let formData = {name:'',url:'',platform:'RSS/ブログ',freq:'6時間',tags:'',memo:'',colorIdx:0};
 let sortMode = 'freq';
 let searchQuery = '';
+// 詳細検索の条件（null=使っていない）。中身は advSearchEmpty() と同じ形
+let advSearch = null;
+let advDraft = null; // 詳細検索の画面で編集中の条件
 let tagOrder = JSON.parse(localStorage.getItem('fraidycat_tag_order') || '[]');
 let ytApiKey = localStorage.getItem('fraidycat_yt_api_key') || '';
 let geminiApiKey = localStorage.getItem('fraidycat_gemini_api_key') || '';
@@ -3921,8 +3924,11 @@ function renderMain(){
         const norm = normalizeForSearch(str);
         return norm.includes(q) || (!!qKana && norm.includes(qKana));
       };
-      return matchStr(f.name) || matchStr(f.memo) || f.tags.some(t=>matchStr(t));
+      if(!(matchStr(f.name) || matchStr(f.memo) || f.tags.some(t=>matchStr(t)))) return false;
+      return !advSearch || advMatch(f, advSearch);
     }
+    // 詳細検索を使っている時も、左のタグ等の絞り込みは使わず詳細検索の条件だけで絞り込む
+    if(advSearch) return advMatch(f, advSearch);
     if(activeTag === '__suspended__') return f.suspended;
     if(activeTag === '__favorite__') return f.favorite;
     if(activeTag === '__scheduled__') return f.fetchTimes && f.fetchTimes.length>0;
@@ -3941,7 +3947,9 @@ function renderMain(){
     return;
   }
   if(filtered.length===0){
-    main.innerHTML = `<div class="empty"><h2>該当なし</h2><p>フィルターを変更してください。</p></div>`;
+    main.innerHTML = advSearch
+      ? `<div class="empty"><h2>該当なし</h2><p>詳細検索の条件に合うチャンネルがありません。</p><p><button class="btn-cancel" data-click="1" data-action="openAdvSearch">条件を変える</button> <button class="btn-cancel" data-click="1" data-action="clearAdvSearch">解除する</button></p></div>`
+      : `<div class="empty"><h2>該当なし</h2><p>フィルターを変更してください。</p></div>`;
     return;
   }
 
@@ -4580,6 +4588,260 @@ async function bulkFetchIcons(){
   debouncedRender();
   save(); // 完了後に1回だけGitHub同期
   setStatus('ok', `アイコンを取得しました（${done}件）`);
+}
+
+/* ── 詳細検索 ──
+   検索欄の右の「詳細検索」ボタンから開く。条件はすべて「かつ」で組み合わせる。
+   使っている間は左のタグ等の絞り込みは使わず、詳細検索の条件だけで絞り込む。 */
+const ADV_POSTED = [
+  ['', '指定なし'],
+  ['in:1', '1日以内に投稿あり'], ['in:3', '3日以内に投稿あり'], ['in:7', '1週間以内に投稿あり'], ['in:30', '1か月以内に投稿あり'],
+  ['over:30', '1か月以上投稿なし'], ['over:90', '3か月以上投稿なし'], ['over:180', '半年以上投稿なし'], ['over:365', '1年以上投稿なし'],
+];
+// 状態の条件（指定なし / あり / なし の3択）
+const ADV_STATES = [
+  ['mark',      'マーク付き', f => !!f.markColor || !!f.favorite],
+  ['suspended', '休止中',              f => !!f.suspended],
+  ['error',     '取得エラー',          f => !!f.error],
+  ['noPosts',   '動画が0件',           f => !(f.posts && f.posts.length)],
+  ['memo',      'メモ',               f => !!(f.memo && f.memo.trim())],
+  ['sns',       'SNS',                f => Object.values({...snsAutoOf(f), ...(f.snsManual || {})}).some(Boolean)],
+  ['schedule',  '取得時刻の指定',       f => !!(f.fetchTimes && f.fetchTimes.length)],
+];
+function advSearchEmpty(){
+  return {
+    kw: '', kwName: true, kwMemo: true, kwTag: true, kwVideo: false,
+    exclude: '',
+    tags: [], tagMode: 'any',
+    freqs: [],
+    marks: [],
+    posted: '',
+    regFrom: '', regTo: '',
+    subMin: '', subMax: '',
+    states: {},
+  };
+}
+// 条件がいくつ指定されているか（ボタンの表示用）
+function advCount(a){
+  if(!a) return 0;
+  let n = 0;
+  if(a.kw.trim()) n++;
+  if(a.exclude.trim()) n++;
+  if(a.tags.length) n++;
+  if(a.freqs.length) n++;
+  if(a.marks.length) n++;
+  if(a.posted) n++;
+  if(a.regFrom || a.regTo) n++;
+  if(a.subMin !== '' || a.subMax !== '') n++;
+  n += Object.values(a.states).filter(Boolean).length;
+  return n;
+}
+function advWords(str){ return normalizeForSearch(String(str || '')).split(/[\s　]+/).filter(Boolean); }
+function advMatch(f, a){
+  // キーワード（スペース区切りはすべて含むもの）
+  const words = advWords(a.kw);
+  if(words.length){
+    const hay = [];
+    if(a.kwName) hay.push(f.name);
+    if(a.kwMemo) hay.push(f.memo);
+    if(a.kwTag) hay.push(...(f.tags || []));
+    if(a.kwVideo) (f.posts || []).forEach(p => hay.push(p.title));
+    const text = hay.filter(Boolean).map(normalizeForSearch).join('\n');
+    if(!words.every(w => text.includes(w))) return false;
+  }
+  // 除外キーワード（チャンネル名・メモ・タグのどれかに含むものを除く）
+  const ex = advWords(a.exclude);
+  if(ex.length){
+    const text = [f.name, f.memo, ...(f.tags || [])].filter(Boolean).map(normalizeForSearch).join('\n');
+    if(ex.some(w => text.includes(w))) return false;
+  }
+  if(a.tags.length){
+    const has = t => (f.tags || []).includes(t);
+    if(a.tagMode === 'all' ? !a.tags.every(has) : !a.tags.some(has)) return false;
+  }
+  if(a.freqs.length && !a.freqs.includes(f.freq)) return false;
+  if(a.marks.length && !a.marks.includes(f.markColor)) return false;
+  if(a.posted){
+    const [kind, d] = a.posted.split(':');
+    const latest = f.posts && f.posts[0] && f.posts[0].date ? new Date(f.posts[0].date).getTime() : 0;
+    const limit = Date.now() - Number(d) * 86400000;
+    if(kind === 'in' && !(latest && latest >= limit)) return false;
+    if(kind === 'over' && !(latest && latest < limit)) return false;
+  }
+  if(a.regFrom || a.regTo){
+    const reg = f.registeredAt || f.id;
+    if(a.regFrom && reg < new Date(a.regFrom + 'T00:00:00').getTime()) return false;
+    if(a.regTo && reg >= new Date(a.regTo + 'T00:00:00').getTime() + 86400000) return false;
+  }
+  if(a.subMin !== '' || a.subMax !== ''){
+    const n = f.subscriberCount;
+    if(n == null) return false;
+    if(a.subMin !== '' && n < Number(a.subMin) * 10000) return false;
+    if(a.subMax !== '' && n > Number(a.subMax) * 10000) return false;
+  }
+  for(const [key, , test] of ADV_STATES){
+    const want = a.states[key];
+    if(want === 'yes' && !test(f)) return false;
+    if(want === 'no' && test(f)) return false;
+  }
+  return true;
+}
+function openAdvSearch(){
+  advDraft = JSON.parse(JSON.stringify(advSearch || advSearchEmpty()));
+  renderAdvSearch();
+  setTimeout(() => document.getElementById('adv-kw')?.focus(), 0);
+}
+function openAdvSearchMobile(){ closeDrawer(); openAdvSearch(); }
+function closeAdvSearch(){
+  advDraft = null;
+  document.getElementById('modalContainer').innerHTML = '';
+}
+// 入力のたびに件数だけ更新する（画面全体を描き直すと入力中の文字が消えるため）
+function advSet(key, value){
+  if(!advDraft) return;
+  advDraft[key] = value;
+  updateAdvCount();
+}
+function advSetCheck(key, el){ advSet(key, !!el.checked); }
+function advToggle(key, value){
+  if(!advDraft) return;
+  const list = advDraft[key];
+  const i = list.indexOf(value);
+  if(i >= 0) list.splice(i, 1); else list.push(value);
+  renderAdvSearch();
+}
+function advSetTagMode(mode){ if(advDraft){ advDraft.tagMode = mode; renderAdvSearch(); } }
+function advSetState(key, value){
+  if(!advDraft) return;
+  if(value) advDraft.states[key] = value; else delete advDraft.states[key];
+  renderAdvSearch();
+}
+function advSetPosted(value){ if(advDraft){ advDraft.posted = value; updateAdvCount(); } }
+function advReset(){ advDraft = advSearchEmpty(); renderAdvSearch(); }
+function updateAdvCount(){
+  const el = document.getElementById('adv-count');
+  if(!el || !advDraft) return;
+  const hit = follows.filter(f => advMatch(f, advDraft)).length;
+  el.textContent = `${hit}件`;
+  const ok = document.getElementById('adv-ok');
+  if(ok) ok.textContent = advCount(advDraft) ? `${hit}件を表示` : '条件なしで表示';
+}
+function applyAdvSearch(){
+  if(!advDraft) return;
+  advSearch = advCount(advDraft) ? advDraft : null;
+  advDraft = null;
+  document.getElementById('modalContainer').innerHTML = '';
+  updateAdvButton();
+  renderMain();
+}
+function clearAdvSearch(){
+  advSearch = null;
+  updateAdvButton();
+  renderMain();
+}
+// 検索欄の右の「詳細検索」ボタンに、使っている条件の数を出す
+function updateAdvButton(){
+  const n = advCount(advSearch);
+  document.querySelectorAll('.adv-search-btn').forEach(btn => {
+    btn.classList.toggle('active', n > 0);
+    const c = btn.querySelector('.adv-search-n');
+    if(c) c.textContent = n ? n : '';
+  });
+}
+function renderAdvSearch(){
+  const a = advDraft;
+  if(!a) return;
+  // 入力中の文字は画面を描き直しても残す
+  ['kw', 'exclude', 'regFrom', 'regTo', 'subMin', 'subMax'].forEach(k => {
+    const el = document.getElementById('adv-' + k);
+    if(el) a[k] = el.value;
+  });
+  const chip = (on, action, args, label, extra='') =>
+    `<button type="button" class="adv-chip${on ? ' on' : ''}" ${extra} data-click="1" data-action="${action}" data-args="${dargs(args)}">${label}</button>`;
+  const tags = allTags().filter(t => t !== 'すべて');
+  const tagOrderMap = new Map(tagOrder.map((t, i) => [t, i]));
+  tags.sort((x, y) => (tagOrderMap.has(x) ? tagOrderMap.get(x) : 1e9) - (tagOrderMap.has(y) ? tagOrderMap.get(y) : 1e9));
+  const freqs = FREQS.filter(fr => follows.some(f => f.freq === fr));
+  follows.forEach(f => { if(f.freq && !freqs.includes(f.freq)) freqs.push(f.freq); });
+  const stateRows = ADV_STATES.map(([key, label]) => {
+    const v = a.states[key] || '';
+    const seg = (val, text) => `<button type="button" class="adv-seg${v === val ? ' on' : ''}" data-click="1" data-action="advSetState" data-args="${dargs([key, val])}">${text}</button>`;
+    return `<div class="adv-state"><span class="adv-state-label">${label}</span><span class="adv-segs">${seg('', '指定なし')}${seg('yes', 'あり')}${seg('no', 'なし')}</span></div>`;
+  }).join('');
+  // 選ぶたびに描き直すので、スクロール位置を保つ
+  const prevScroll = document.querySelector('.adv-body')?.scrollTop || 0;
+  const chk = (key, label) => `<label class="adv-check"><input type="checkbox" ${a[key] ? 'checked' : ''} data-change="1" data-action="advSetCheck" data-args="${dargs([key, '@el'])}">${label}</label>`;
+
+  document.getElementById('modalContainer').innerHTML = `
+  <div class="modal-backdrop" data-click="1" data-action="closeIfBackdrop" data-args='["@el","@evt","closeAdvSearch"]'>
+    <div class="modal adv-modal">
+      <h2>🔎 詳細検索</h2>
+      <div class="adv-body">
+        <div class="form-row">
+          <label class="form-label" for="adv-kw">キーワード（スペースで区切ると、すべて含むもの）</label>
+          <input class="form-input" id="adv-kw" value="${esc(a.kw)}" placeholder="例: 車中泊 軽自動車"
+            data-input="1" data-action="advSet" data-args='["kw","@value"]'>
+          <div class="adv-checks">探す場所: ${chk('kwName', 'チャンネル名')}${chk('kwMemo', 'メモ')}${chk('kwTag', 'タグ')}${chk('kwVideo', '動画のタイトル')}</div>
+        </div>
+        <div class="form-row">
+          <label class="form-label" for="adv-exclude">含まないキーワード（チャンネル名・メモ・タグ）</label>
+          <input class="form-input" id="adv-exclude" value="${esc(a.exclude)}" placeholder="例: 切り抜き"
+            data-input="1" data-action="advSet" data-args='["exclude","@value"]'>
+        </div>
+        <div class="form-row">
+          <label class="form-label">タグ
+            <span class="adv-segs adv-inline">${['any', 'all'].map(m => `<button type="button" class="adv-seg${a.tagMode === m ? ' on' : ''}" data-click="1" data-action="advSetTagMode" data-args="${dargs([m])}">${m === 'any' ? 'どれかが付いている' : 'すべて付いている'}</button>`).join('')}</span>
+          </label>
+          <div class="adv-chips">${tags.map(t => chip(a.tags.includes(t), 'advToggle', ['tags', t], esc(t))).join('') || '<span class="form-hint">タグがありません</span>'}</div>
+        </div>
+        <div class="adv-grid">
+          <div class="form-row">
+            <label class="form-label" for="adv-posted">最新の投稿</label>
+            <select class="form-select" id="adv-posted" data-change="1" data-action="advSetPosted" data-args='["@value"]'>
+              ${ADV_POSTED.map(([v, t]) => `<option value="${v}"${a.posted === v ? ' selected' : ''}>${t}</option>`).join('')}
+            </select>
+          </div>
+          <div class="form-row">
+            <label class="form-label">登録者数（万人）</label>
+            <div class="adv-range">
+              <input class="form-input" id="adv-subMin" type="number" min="0" step="0.1" value="${esc(a.subMin)}" placeholder="下限" data-input="1" data-action="advSet" data-args='["subMin","@value"]'>
+              <span>〜</span>
+              <input class="form-input" id="adv-subMax" type="number" min="0" step="0.1" value="${esc(a.subMax)}" placeholder="上限" data-input="1" data-action="advSet" data-args='["subMax","@value"]'>
+            </div>
+          </div>
+        </div>
+        <div class="form-row">
+          <label class="form-label">登録した日</label>
+          <div class="adv-range">
+            <input class="form-input" id="adv-regFrom" type="date" value="${esc(a.regFrom)}" data-change="1" data-action="advSet" data-args='["regFrom","@value"]'>
+            <span>〜</span>
+            <input class="form-input" id="adv-regTo" type="date" value="${esc(a.regTo)}" data-change="1" data-action="advSet" data-args='["regTo","@value"]'>
+          </div>
+        </div>
+        <div class="form-row">
+          <label class="form-label">取得頻度（選んだもののどれか）</label>
+          <div class="adv-chips">${freqs.map(fr => chip(a.freqs.includes(fr), 'advToggle', ['freqs', fr], esc(freqLabel(fr)))).join('')}</div>
+        </div>
+        <div class="form-row">
+          <label class="form-label">マークの色（選んだもののどれか）</label>
+          <div class="adv-chips">${Object.entries(MARK_COLORS).map(([k, m]) => chip(a.marks.includes(k), 'advToggle', ['marks', k], `<span class="adv-dot" style="background:${m.border}"></span>${m.label}`)).join('')}</div>
+        </div>
+        <div class="form-row">
+          <label class="form-label">状態</label>
+          <div class="adv-states">${stateRows}</div>
+        </div>
+      </div>
+      <div class="modal-actions adv-actions">
+        <span class="adv-hit">該当 <b id="adv-count"></b></span>
+        <button class="btn-cancel" data-click="1" data-action="advReset">条件をクリア</button>
+        <button class="btn-cancel" data-click="1" data-action="closeAdvSearch">キャンセル</button>
+        <button class="btn-ok" id="adv-ok" data-click="1" data-action="applyAdvSearch"></button>
+      </div>
+    </div>
+  </div>`;
+  const body = document.querySelector('.adv-body');
+  if(body) body.scrollTop = prevScroll;
+  updateAdvCount();
 }
 
 /* ── 頻度一括変更 ── */

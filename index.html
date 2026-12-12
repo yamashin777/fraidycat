@@ -8,7 +8,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=BIZ+UDGothic:wght@400;700&family=BIZ+UDPGothic:wght@400;700&family=Zen+Maru+Gothic:wght@700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=2026.0815.93">
+<link rel="stylesheet" href="style.css?v=2026.0815.98">
 </head>
 <body>
 
@@ -57,6 +57,7 @@
       placeholder="🔍 チャンネル名を検索..."
       data-input="1" data-action="setSearch" data-args='["@value"]'>
     <button class="search-clear" id="searchClear" data-click="1" data-action="clearSearch" style="display:none">✕</button>
+    <button class="adv-search-btn" data-click="1" data-action="openAdvSearch" title="詳細検索：タグ・投稿日・登録者数などの条件を組み合わせて検索">詳細<span class="adv-search-n"></span></button>
   </div>
 </div>
 
@@ -72,6 +73,7 @@
       style="border:none;outline:none;background:transparent;width:100%;font-size:16px;font-family:var(--font-ui);color:var(--text);-webkit-user-select:text;user-select:text">
     <button id="drawerSearchClearStatic" style="display:none;background:none;border:none;color:var(--text-faint);font-size:14px;cursor:pointer;padding:0 2px;flex-shrink:0">✕</button>
   </div>
+  <button class="adv-search-btn adv-search-btn-drawer" data-click="1" data-action="openAdvSearchMobile">🔎 詳細検索<span class="adv-search-n"></span></button>
   <div id="drawerFreqFilter" style="display:flex;flex-direction:column;gap:2px"></div>
   <!-- 表示の設定（ショート動画を除く・タグの色分け）。drawerFreqFilterはタップで
        メニューを閉じる処理があり、チェックボックスが切り替わらなくなるため別枠にしている -->
@@ -148,7 +150,7 @@
   <div class="status-dot" id="statusDot"></div>
   <span id="statusText">準備完了</span>
   <span id="statusHint"></span>
-  <span id="appVersion" style="margin-left:auto;font-size:10px;color:var(--text-faint);font-family:var(--font-num)">v2026.0815.93</span>
+  <span id="appVersion" style="margin-left:auto;font-size:10px;color:var(--text-faint);font-family:var(--font-num)">v2026.0815.98</span>
 </div>
 
 <div id="modalContainer"></div>
@@ -159,9 +161,9 @@
      「バージョン表示は最新なのに動作は古いまま」という不具合が起きていた
      （index.htmlは都度取得されるがscript srcはキャッシュされるため）。
      このファイルを更新する際は、下の?v=の値も必ず一緒に変更すること。 -->
-<script src="parser.js?v=2026.0815.93"></script>
-<script src="fetcher.js?v=2026.0815.93"></script>
-<script src="app.js?v=2026.0815.93"></script>
+<script src="parser.js?v=2026.0815.98"></script>
+<script src="fetcher.js?v=2026.0815.98"></script>
+<script src="app.js?v=2026.0815.98"></script>
 </body>
 </html>
 
