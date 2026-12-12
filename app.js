@@ -4618,6 +4618,8 @@ function advSearchEmpty(){
     posted: '',
     regFrom: '', regTo: '',
     subMin: '', subMax: '',
+    durMin: '', durMax: '',
+    iconFrom: '', iconTo: '',
     states: {},
   };
 }
@@ -4633,6 +4635,8 @@ function advCount(a){
   if(a.posted) n++;
   if(a.regFrom || a.regTo) n++;
   if(a.subMin !== '' || a.subMax !== '') n++;
+  if((a.durMin || '') !== '' || (a.durMax || '') !== '') n++;
+  if(a.iconFrom || a.iconTo) n++;
   n += Object.values(a.states).filter(Boolean).length;
   return n;
 }
@@ -4678,6 +4682,18 @@ function advMatch(f, a){
     if(n == null) return false;
     if(a.subMin !== '' && n < Number(a.subMin) * 10000) return false;
     if(a.subMax !== '' && n > Number(a.subMax) * 10000) return false;
+  }
+  // 動画の長さ（取得済みの動画の中に、この長さの動画があるチャンネル。ライブ等の長さ不明は除く）
+  if((a.durMin || '') !== '' || (a.durMax || '') !== ''){
+    const lo = (a.durMin || '') !== '' ? Number(a.durMin) * 60 : 0;
+    const hi = (a.durMax || '') !== '' ? Number(a.durMax) * 60 : Infinity;
+    if(!(f.posts || []).some(p => p.duration > 0 && p.duration >= lo && p.duration <= hi)) return false;
+  }
+  // アイコンを変えた日（記録されている変更のどれかが期間内）
+  if(a.iconFrom || a.iconTo){
+    const from = a.iconFrom ? new Date(a.iconFrom + 'T00:00:00').getTime() : 0;
+    const to = a.iconTo ? new Date(a.iconTo + 'T00:00:00').getTime() + 86400000 : Infinity;
+    if(!(f.iconChanges || []).some(e => e && e.at >= from && e.at < to)) return false;
   }
   for(const [key, , test] of ADV_STATES){
     const want = a.states[key];
@@ -4752,7 +4768,7 @@ function renderAdvSearch(){
   const a = advDraft;
   if(!a) return;
   // 入力中の文字は画面を描き直しても残す
-  ['kw', 'exclude', 'regFrom', 'regTo', 'subMin', 'subMax'].forEach(k => {
+  ['kw', 'exclude', 'regFrom', 'regTo', 'subMin', 'subMax', 'durMin', 'durMax', 'iconFrom', 'iconTo'].forEach(k => {
     const el = document.getElementById('adv-' + k);
     if(el) a[k] = el.value;
   });
@@ -4794,28 +4810,46 @@ function renderAdvSearch(){
           </label>
           <div class="adv-chips">${tags.map(t => chip(a.tags.includes(t), 'advToggle', ['tags', t], esc(t))).join('') || '<span class="form-hint">タグがありません</span>'}</div>
         </div>
+        <div class="form-row">
+          <label class="form-label" for="adv-posted">最新の投稿</label>
+          <select class="form-select" id="adv-posted" data-change="1" data-action="advSetPosted" data-args='["@value"]'>
+            ${ADV_POSTED.map(([v, t]) => `<option value="${v}"${a.posted === v ? ' selected' : ''}>${t}</option>`).join('')}
+          </select>
+        </div>
         <div class="adv-grid">
           <div class="form-row">
-            <label class="form-label" for="adv-posted">最新の投稿</label>
-            <select class="form-select" id="adv-posted" data-change="1" data-action="advSetPosted" data-args='["@value"]'>
-              ${ADV_POSTED.map(([v, t]) => `<option value="${v}"${a.posted === v ? ' selected' : ''}>${t}</option>`).join('')}
-            </select>
+            <label class="form-label">チャンネル登録者数（万人）</label>
+            <div class="adv-range">
+              <input class="form-input" id="adv-subMin" type="number" min="0" step="0.1" value="${esc(a.subMin || '')}" placeholder="下限" data-input="1" data-action="advSet" data-args='["subMin","@value"]'>
+              <span>〜</span>
+              <input class="form-input" id="adv-subMax" type="number" min="0" step="0.1" value="${esc(a.subMax || '')}" placeholder="上限" data-input="1" data-action="advSet" data-args='["subMax","@value"]'>
+            </div>
+            <div class="form-hint">例: 0.5 = 5千人、100 = 100万人</div>
           </div>
           <div class="form-row">
-            <label class="form-label">登録者数（万人）</label>
+            <label class="form-label">動画の長さ（分）</label>
             <div class="adv-range">
-              <input class="form-input" id="adv-subMin" type="number" min="0" step="0.1" value="${esc(a.subMin)}" placeholder="下限" data-input="1" data-action="advSet" data-args='["subMin","@value"]'>
+              <input class="form-input" id="adv-durMin" type="number" min="0" step="1" value="${esc(a.durMin || '')}" placeholder="下限" data-input="1" data-action="advSet" data-args='["durMin","@value"]'>
               <span>〜</span>
-              <input class="form-input" id="adv-subMax" type="number" min="0" step="0.1" value="${esc(a.subMax)}" placeholder="上限" data-input="1" data-action="advSet" data-args='["subMax","@value"]'>
+              <input class="form-input" id="adv-durMax" type="number" min="0" step="1" value="${esc(a.durMax || '')}" placeholder="上限" data-input="1" data-action="advSet" data-args='["durMax","@value"]'>
             </div>
+            <div class="form-hint">この長さの動画があるチャンネル</div>
           </div>
         </div>
         <div class="form-row">
           <label class="form-label">登録した日</label>
           <div class="adv-range">
-            <input class="form-input" id="adv-regFrom" type="date" value="${esc(a.regFrom)}" data-change="1" data-action="advSet" data-args='["regFrom","@value"]'>
+            <input class="form-input" id="adv-regFrom" type="date" value="${esc(a.regFrom || '')}" data-change="1" data-action="advSet" data-args='["regFrom","@value"]'>
             <span>〜</span>
-            <input class="form-input" id="adv-regTo" type="date" value="${esc(a.regTo)}" data-change="1" data-action="advSet" data-args='["regTo","@value"]'>
+            <input class="form-input" id="adv-regTo" type="date" value="${esc(a.regTo || '')}" data-change="1" data-action="advSet" data-args='["regTo","@value"]'>
+          </div>
+        </div>
+        <div class="form-row">
+          <label class="form-label">アイコンを変えた日</label>
+          <div class="adv-range">
+            <input class="form-input" id="adv-iconFrom" type="date" value="${esc(a.iconFrom || '')}" data-change="1" data-action="advSet" data-args='["iconFrom","@value"]'>
+            <span>〜</span>
+            <input class="form-input" id="adv-iconTo" type="date" value="${esc(a.iconTo || '')}" data-change="1" data-action="advSet" data-args='["iconTo","@value"]'>
           </div>
         </div>
         <div class="form-row">
