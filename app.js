@@ -1594,25 +1594,13 @@ function dismissAllRevivals(){
 
 // 久しぶり更新の履歴は「🔔 通知」の「🎉 久しぶり更新」タブに統合した（openNotifications）
 function openRevivalHistory(){ openNotifications('revival'); }
+// 未確認の「久しぶり」は、以前は履歴の上に「新着」として別枠で出していたが、
+// 同じものが履歴にも載っていて2つ表示されていたため、履歴の中で印を付ける方式にした。
+// 通知を開いた時点の未確認分を覚えておき、閉じるまで「未確認」の印を残す。
 function renderRevivalHistNew(){
+  renderRevivalHistory.newLinks = new Set(revivals.map(r => r.link));
   const container = document.getElementById('revivalHistNew');
-  if(!container) return;
-  if(!revivals.length){ container.innerHTML = ''; return; }
-  const items = revivals.map(r=>{
-    const safeName = esc(r.name);
-    const safeTitle = esc(r.title||'');
-    return `<div class="rv-item">
-      <span class="rv-badge">${r.gapDays}日ぶり</span>
-      <div class="rv-link" style="display:flex;flex-direction:column;overflow:hidden">
-        <span class="rv-name" data-click="1" data-action="openFollowPanel" data-args="[${r.id}]" title="fraidycatでこのチャンネルを開く" style="cursor:pointer;text-decoration:underline dotted;width:fit-content">${safeName}</span>
-        <a class="rv-title" href="${esc(r.link)}" target="_blank" rel="noopener" title="${safeTitle}" style="text-decoration:none;color:inherit">${safeTitle}</a>
-      </div>
-    </div>`;
-  }).join('');
-  container.innerHTML = `<div class="rv-new-section">
-    <div class="rv-new-head"><span class="rv-new-title">🆕 新着（未確認）${revivals.length}件</span></div>
-    <div class="rv-list">${items}</div>
-  </div>`;
+  if(container) container.innerHTML = '';
 }
 function closeRevivalHistModal(){ closeNotifications(); }
 function revivalTooltipText(){
@@ -1647,15 +1635,18 @@ function renderRevivalHistory(){
     body.innerHTML = `<div style="padding:24px;text-align:center;color:var(--text-faint);font-size:13px">履歴がありません</div>`;
     return;
   }
+  const newLinks = renderRevivalHistory.newLinks || new Set();
   body.innerHTML = revivalHistory.map(r=>{
+    const isNew = newLinks.has(r.link);
     const t = new Date(r.at);
     const date = `${t.getMonth()+1}/${t.getDate()} ${String(t.getHours()).padStart(2,'0')}:${String(t.getMinutes()).padStart(2,'0')}`;
-    return `<div style="display:flex;align-items:center;gap:8px;padding:7px 8px;border-bottom:1px solid var(--border);font-size:12px">
+    return `<div style="display:flex;align-items:center;gap:8px;padding:7px 8px;border-bottom:1px solid var(--border);font-size:12px${isNew ? ';background:#FFF8E1' : ''}">
       <span class="rv-badge" style="flex-shrink:0">${r.gapDays}日ぶり</span>
       <div style="flex:1;min-width:0;display:flex;flex-direction:column;overflow:hidden">
         <span data-click="1" data-action="openFollowPanel" data-args="[${r.id}]" title="fraidycatでこのチャンネルを開く" style="cursor:pointer;text-decoration:underline dotted;width:fit-content;font-weight:600;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(r.name)}</span>
         <a href="${esc(r.link)}" target="_blank" rel="noopener" style="text-decoration:none;color:var(--text-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(r.title||'')}</a>
       </div>
+      ${isNew ? '<span class="notif-new" style="flex-shrink:0">未確認</span>' : ''}
       <span style="color:var(--text-faint);flex-shrink:0;font-family:var(--font-num)">${date}</span>
     </div>`;
   }).join('');
