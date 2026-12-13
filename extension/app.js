@@ -1872,7 +1872,9 @@ function renderLogModal(){
     const date = `${t.getMonth()+1}/${t.getDate()}`;
     const icon = l.ok ? '✓' : '✕';
     const color = l.ok ? '#0A8' : '#D33';
-    const detail = l.ok ? `${l.count}件` : `${esc(l.error||"失敗")}`;
+    // 失敗の詳細は、試した経路ごとに下の行にも出るので、上の行は短くしてチャンネル名を見えるようにする
+    const triedAll = !l.ok && Array.isArray(l.attempts) && l.attempts.length > 1;
+    const detail = l.ok ? `${l.count}件` : triedAll ? `失敗（${l.attempts.length}か所すべて）` : `${esc(l.error||"失敗")}`;
     const via = l.proxy ? `<span style="color:var(--text-faint)">via ${esc(l.proxy)}</span>` : '';
     const ms = l.ms != null ? `<span style="color:var(--text-faint)">${l.ms}ms</span>` : '';
     let attemptsRow = '';
@@ -1893,11 +1895,11 @@ function renderLogModal(){
     return `<div style="display:flex;align-items:center;gap:8px;padding:6px 8px;${attemptsRow?'':'border-bottom:1px solid var(--border);'}font-size:12px">
       <span style="color:${color};font-weight:bold;width:14px;flex-shrink:0">${icon}</span>
       <span style="color:var(--text-faint);font-family:var(--font-num);flex-shrink:0">${date} ${time}</span>
-      <span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;${targetFollow?'cursor:pointer;color:var(--accent-mid);text-decoration:underline dotted':''}"
+      <span style="flex:1;min-width:8em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;${targetFollow?'cursor:pointer;color:var(--accent-mid);text-decoration:underline dotted':''}"
         ${targetFollow?`data-click="1" data-action="openFollowPanel" data-args="[${targetFollow.id}]" title="このチャンネルの設定を開く"`:''}
       >${esc(l.name||'')}</span>
       ${via} ${ms}
-      <span style="color:${l.ok?'var(--text-muted)':color};flex-shrink:0;max-width:40%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${detail}</span>
+      <span style="color:${l.ok?'var(--text-muted)':color};flex-shrink:0;max-width:40%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(l.ok ? '' : (l.error||''))}">${detail}</span>
       ${suspendBtn}
     </div>${attemptsRow}`;
   }).join('');
