@@ -802,7 +802,8 @@ a.fc-name:hover{color:var(--accent);text-decoration:underline;}
   .fc-right-inline{display:flex;}
   .fc-preview-title{
     white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
-    flex:none;max-width:80%;
+    /* 縮めてよい（縮めないと長いタイトルで右の「要約」ボタンが枠外に押し出される） */
+    flex:0 1 auto;max-width:80%;min-width:3em;
   }
   .fc-preview-spacer{flex:1;}
 }
