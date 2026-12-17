@@ -2179,7 +2179,7 @@ function renderFollowCard(f){
             ${durText?`<span class="dp-dur"${durAttr}>${durText}</span>`:''}
           </div>
           <a class="fc-preview-title" href="${esc(p.link)}" target="_blank" rel="noopener">${esc(p.title)}</a>
-          ${(!geminiApiKey||p.duration===-2||p.duration===-3) ? '' : `<button class="fc-copy-btn" style="flex-shrink:0;font-size:11px;font-weight:500;font-family:var(--font-ui);white-space:nowrap;color:var(--pill-summary);background:#0A5C6B22;border:none;border-radius:99px;padding:2px 9px" data-click="1" data-action="openSummaryModal" data-args="${dargs([f.id, p.link])}" title="AIで要約">要約</button>`}
+          ${summaryBtnHtml(f, p)}
           ${thumbHtml}
           <span class="fc-preview-spacer" style="flex:1"></span>
           ${rightButtons}
@@ -3034,6 +3034,8 @@ function openSummaryModal(fid, link){
   const f = follows.find(x=>x.id===fid);
   const p = f && f.posts.find(x=>x.link===link);
   if(!f || !p) return;
+  // キー未設定なら、まずキー設定画面を開く
+  if(!geminiApiKey){ openSummaryApiKeyModal(); setStatus('warn','要約を使うには、先に要約APIキーを設定してください'); return; }
 
   let m = document.getElementById('summaryModal');
   if(!m){
@@ -3787,6 +3789,12 @@ function renderTimeline(filtered, mode){
   }
 }
 
+// 動画の「要約」ボタン（ライブ配信中・配信予定は内容が無いので出さない）。
+// APIキー未設定でもボタンは出し、押したらキー設定画面を開く。
+function summaryBtnHtml(f, p){
+  if(p.duration===-2 || p.duration===-3) return '';
+  return `<button class="fc-copy-btn" style="flex-shrink:0;font-size:11px;font-weight:500;font-family:var(--font-ui);white-space:nowrap;color:var(--pill-summary);background:#0A5C6B22;border:none;border-radius:99px;padding:2px 9px" data-click="1" data-action="openSummaryModal" data-args="${dargs([f.id, p.link])}" title="${geminiApiKey ? 'AIで要約' : 'AIで要約（先に要約APIキーの設定が必要です）'}">要約</button>`;
+}
 function tlCard(p, mode){
   const dur = fmtDuration(p.duration);
   const dateStr = fmtDatetime(p.date);
@@ -3820,6 +3828,7 @@ function tlCard(p, mode){
     </div>
     ${thumbHtml ? `<a href="${esc(p.link)}" target="_blank" rel="noopener" style="flex-shrink:0">${thumbHtml}</a>` : ''}
     <div class="tl-right">
+      ${summaryBtnHtml(p.follow, p)}
       ${durText ? `<span class="tl-dur"${durAttr}>${durText}</span>` : ''}
     </div>
   </div>`;
