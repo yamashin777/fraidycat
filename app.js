@@ -5154,18 +5154,34 @@ function showExportModal(json){
   const blob = new Blob([json], {type:'application/json'});
   const url = URL.createObjectURL(blob);
   const fname = `fraidycat_${new Date().toISOString().slice(0,10)}.json`;
+  // PC（マウス操作の端末）では開いた時点で自動保存されるので、「保存しました」と
+  // 伝え、ボタンは予備の「もう一度保存」に格下げする。User-Agentは偽装される
+  // ことがあるため使わず、マウス操作かどうか（pointer:fine）で見分ける。
+  const isPC = !!(window.matchMedia && matchMedia('(hover:hover) and (pointer:fine)').matches);
+  const saveBtn = isPC
+    ? `<a class="btn-cancel" href="${url}" download="${fname}"
+           style="text-decoration:none;display:inline-flex;align-items:center"
+           target="_blank" rel="noopener" data-click="1" data-action="closeExportAfterSave"
+           title="保存されていなかった場合に押してください">もう一度保存</a>`
+    : `<a class="btn-ok" href="${url}" download="${fname}"
+           style="text-decoration:none;display:inline-flex;align-items:center"
+           target="_blank" rel="noopener" data-click="1" data-action="closeExportAfterSave">ファイルとして保存</a>`;
+  const guide = isPC
+    ? `<div style="font-size:13px;font-weight:600;color:var(--text);background:#E8F5E9;border-radius:8px;padding:8px 10px;margin-bottom:8px">✅ ${esc(fname)} を保存しました</div>
+      <div style="font-size:12px;color:var(--text-muted);margin-bottom:10px;line-height:1.6">
+        ブラウザの「ダウンロード」フォルダを確認してください。見当たらない場合は「もう一度保存」を押してください。コピーして使う場合は「クリップボードにコピー」を押してください。
+      </div>`
+    : `<div style="font-size:12px;color:var(--text-muted);margin-bottom:10px;line-height:1.6">
+        「ファイルとして保存」を押してください（保存されない場合はボタンを長押し→「リンク先のファイルをダウンロード」）。コピーして使う場合は「クリップボードにコピー」を押してください。
+      </div>`;
   document.getElementById('modalContainer').innerHTML = `
   <div class="modal-backdrop" data-click="1" data-action="closeModalContainerIfBackdrop" data-args='["@el","@evt"]'>
     <div class="modal" style="max-width:560px">
       <h2>JSONエクスポート（${follows.length}件）</h2>
-      <div style="font-size:12px;color:var(--text-muted);margin-bottom:10px;line-height:1.6">
-        PCでは開いた時点でファイルが自動で保存されます。保存されなかった場合は「ファイルとして保存」を押してください（スマホではボタンを長押し→「リンク先のファイルをダウンロード」）。コピーして使う場合は「クリップボードにコピー」を押してください。
-      </div>
+      ${guide}
       <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px">
         <button class="btn-ok" data-click="1" data-action="copyExportJson" data-args='["@el"]'>クリップボードにコピー</button>
-        <a class="btn-ok" href="${url}" download="${fname}"
-           style="text-decoration:none;display:inline-flex;align-items:center"
-           target="_blank" rel="noopener" data-click="1" data-action="closeExportAfterSave">ファイルとして保存</a>
+        ${saveBtn}
       </div>
       <textarea id="exportJsonArea" readonly
         style="width:100%;height:240px;font-family:var(--font-num);font-size:11px;
