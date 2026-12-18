@@ -2207,7 +2207,7 @@ function renderFollowCard(f){
     <div class="fc-regdate-popup" id="regdate-popup-${f.id}" style="display:none">
       <span class="fc-freq-label">登録日：</span>
       <input type="date" class="fc-tag-input"
-        value="${f.registeredAt ? new Date(f.registeredAt).toISOString().slice(0,10) : ''}"
+        value="${f.registeredAt ? localDateStr(new Date(f.registeredAt)) : ''}"
         data-change="1" data-action="changeRegDate" data-args="${dargs([f.id, '@value'])}"
         style="max-width:160px">
       <button class="fc-copy-btn" data-click="1" data-action="toggleRegDateInput" data-args="[${f.id}]">&#x2715;</button>
@@ -2493,7 +2493,8 @@ function changeRegDate(id, val){
   if(!f) return;
   if(!val){ f.registeredAt = null; save(); return; }
   // 日付文字列をタイムスタンプに変換（その日の0時0分として保存）
-  const d = new Date(val);
+  // （'YYYY-MM-DD' だけだと世界標準時の0時＝日本時間9時になるため、端末の時刻の0時にする）
+  const d = new Date(val + 'T00:00:00');
   if(isNaN(d.getTime())) return;
   f.registeredAt = d.getTime();
   save();
