@@ -5160,22 +5160,23 @@ function showExportModal(json){
   const blob = new Blob([json], {type:'application/json'});
   const url = URL.createObjectURL(blob);
   const fname = `fraidycat_${localDateStr()}.json`;
-  // PC（マウス操作の端末）では開いた時点で自動保存されるので、「保存しました」と
-  // 伝え、ボタンは予備の「もう一度保存」に格下げする。User-Agentは偽装される
+  // PC（マウス操作の端末）では開いた時点で自動ダウンロードを試みる。成否はアプリから
+  // 分からないので「試みました」とだけ伝え、ボタンは控えめな「もう一度ダウンロード」にする。User-Agentは偽装される
   // ことがあるため使わず、マウス操作かどうか（pointer:fine）で見分ける。
   const isPC = !!(window.matchMedia && matchMedia('(hover:hover) and (pointer:fine)').matches);
   const saveBtn = isPC
     ? `<a class="btn-cancel" href="${url}" download="${fname}"
            style="text-decoration:none;display:inline-flex;align-items:center"
            target="_blank" rel="noopener" data-click="1" data-action="closeExportAfterSave"
-           title="保存されていなかった場合に押してください">もう一度保存</a>`
+           title="保存先の選択をキャンセルした時や、ファイルをもう1つ保存したい時に使います">もう一度ダウンロード</a>`
     : `<a class="btn-ok" href="${url}" download="${fname}"
            style="text-decoration:none;display:inline-flex;align-items:center"
            target="_blank" rel="noopener" data-click="1" data-action="closeExportAfterSave">ファイルとして保存</a>`;
   const guide = isPC
-    ? `<div style="font-size:13px;font-weight:600;color:var(--text);background:#E8F5E9;border-radius:8px;padding:8px 10px;margin-bottom:8px">✅ ${esc(fname)} を保存しました</div>
+    ? `<div style="font-size:13px;font-weight:600;color:var(--text);background:var(--tag-bg);border-radius:8px;padding:8px 10px;margin-bottom:8px">📥 ${esc(fname)} のダウンロードを試みました</div>
       <div style="font-size:12px;color:var(--text-muted);margin-bottom:10px;line-height:1.6">
-        ブラウザの「ダウンロード」フォルダを確認してください。見当たらない場合は「もう一度保存」を押してください。コピーして使う場合は「クリップボードにコピー」を押してください。
+        ブラウザの「ダウンロード」フォルダに保存されたか確認してください。<br>
+        しばらく待ってもダウンロードが開始しない場合は「クリップボードにコピー」でデータを取り出し、メモ帳などに貼り付けて保存できます。
       </div>`
     : `<div style="font-size:12px;color:var(--text-muted);margin-bottom:10px;line-height:1.6">
         「ファイルとして保存」を押してください（保存されない場合はボタンを長押し→「リンク先のファイルをダウンロード」）。コピーして使う場合は「クリップボードにコピー」を押してください。
