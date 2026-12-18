@@ -239,7 +239,7 @@ function copyTextExportArea(btn){
 // ログをJSON形式でエクスポート（解析ツール用）
 function exportFetchLog(){
   const data = JSON.stringify(fetchLog, null, 2);
-  const fname = `fraidycat_log_${new Date().toISOString().slice(0,10)}.json`;
+  const fname = `fraidycat_log_${localDateStr()}.json`;
   // 以前はnavigator.userAgent等でiOS判定して分岐していたが、Braveなど一部
   // ブラウザはプライバシー保護のためUser-Agentを偽装・簡略化することがあり、
   // 判定が外れて「本来はモーダルを開くべきなのに、動作しないダウンロードの
@@ -888,7 +888,7 @@ function renderGhSyncLogSection(){
 // 同期ログをJSONでエクスポート（他人と共有・後から解析するため）
 function exportGhSyncLog(){
   const data = JSON.stringify(ghSyncLog, null, 2);
-  const fname = `fraidycat_gh_sync_log_${new Date().toISOString().slice(0,10)}.json`;
+  const fname = `fraidycat_gh_sync_log_${localDateStr()}.json`;
   // User-Agent判定に頼らず、常に確実なモーダル（showTextExportModal）を使う
   // （Brave等一部ブラウザはUser-Agentを偽装・簡略化することがあり、
   // 判定が外れて動作しないダウンロードのままになる不具合につながっていた）。
@@ -5150,10 +5150,15 @@ function exportJSON(){
 }
 
 // iOS向け: JSONを画面表示してコピー/ファイル保存できるモーダル
+// 保存ファイル名用の「今日の日付」（YYYY-MM-DD）。toISOString()は世界標準時なので、
+// 日本時間の0時〜9時は前日の日付になってしまう。端末の時刻（日本時間）で作る。
+function localDateStr(d = new Date()){
+  return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+}
 function showExportModal(json){
   const blob = new Blob([json], {type:'application/json'});
   const url = URL.createObjectURL(blob);
-  const fname = `fraidycat_${new Date().toISOString().slice(0,10)}.json`;
+  const fname = `fraidycat_${localDateStr()}.json`;
   // PC（マウス操作の端末）では開いた時点で自動保存されるので、「保存しました」と
   // 伝え、ボタンは予備の「もう一度保存」に格下げする。User-Agentは偽装される
   // ことがあるため使わず、マウス操作かどうか（pointer:fine）で見分ける。
