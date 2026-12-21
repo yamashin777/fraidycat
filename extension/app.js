@@ -179,29 +179,25 @@ function clearFetchLog(){
   if(document.getElementById('logModalBody')) renderLogModal();
 }
 
-// テキストをエクスポートする際の共通モーダル。iOSはクリップボードAPIの
-// 挙動が不安定（Brave等で許可待ちのままPromiseが解決せず「押しても何も
-// 起きない」ことがある）ため、常に成功する保証がない自動コピーだけに頼らず、
-// 内容を直接画面に表示し、タップして手動でも選択・コピーできるようにする。
-function showTextExportModal(title, text, filename){
-  const blob = new Blob([text], {type:'application/json'});
-  const url = URL.createObjectURL(blob);
+// エクスポート画面の共通部分（コピー・ファイル保存・内容の表示）。guideは説明文のHTML。
+// iOSはクリップボードAPIの挙動が不安定（Brave等で「押しても何も起きない」ことがある）
+// ため、自動コピーだけに頼らず、内容を画面に表示して手動でも選択・コピーできるようにする。
+// ファイルのURLを返す。
+function showExportDialog({title, text, filename, guide, saveLabel='ファイルとして保存', saveClass='btn-ok', saveTitle=''}){
+  const url = URL.createObjectURL(new Blob([text], {type:'application/json'}));
   document.getElementById('modalContainer').innerHTML = `
   <div class="modal-backdrop" data-click="1" data-action="closeModalContainerIfBackdrop" data-args='["@el","@evt"]'>
     <div class="modal" style="max-width:560px">
       <h2>${esc(title)}</h2>
-      <div style="font-size:12px;color:var(--text-muted);margin-bottom:10px;line-height:1.6">
-        下のボタンでコピーを試すか、確実な方法として下のテキスト欄をタップ（全選択されます）→
-        指を離さず長押し→「コピー」を選んでください。<br>
-        「ファイルとして保存」でファイルに保存できます（スマホで保存されない場合はボタンを長押し→「リンク先のファイルをダウンロード」）。
-      </div>
+      ${guide}
       <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px">
-        <button class="btn-ok" data-click="1" data-action="copyTextExportArea" data-args='["@el"]'>クリップボードにコピー</button>
-        <a class="btn-ok" href="${url}" download="${filename}"
+        <button class="btn-ok" data-click="1" data-action="copyExportText" data-args='["@el"]'>クリップボードにコピー</button>
+        <a class="${saveClass}" href="${url}" download="${filename}"
            style="text-decoration:none;display:inline-flex;align-items:center"
-           target="_blank" rel="noopener" data-click="1" data-action="closeExportAfterSave">ファイルとして保存</a>
+           target="_blank" rel="noopener" data-click="1" data-action="closeExportAfterSave"
+           title="${esc(saveTitle)}">${saveLabel}</a>
       </div>
-      <textarea id="textExportArea" readonly
+      <textarea id="exportTextArea" readonly
         style="width:100%;height:240px;font-family:var(--font-num);font-size:11px;
         border:1px solid var(--border-strong);border-radius:8px;padding:8px;
         background:var(--bg);color:var(--text);resize:vertical;-webkit-user-select:all;user-select:all"
@@ -211,14 +207,25 @@ function showTextExportModal(title, text, filename){
       </div>
     </div>
   </div>`;
+  return url;
+}
+function exportGuideHtml(html){
+  return `<div style="font-size:12px;color:var(--text-muted);margin-bottom:10px;line-height:1.6">${html}</div>`;
+}
+// ログなどのテキストのエクスポート画面
+function showTextExportModal(title, text, filename){
+  showExportDialog({title, text, filename, guide: exportGuideHtml(`
+        下のボタンでコピーを試すか、確実な方法として下のテキスト欄をタップ（全選択されます）→
+        指を離さず長押し→「コピー」を選んでください。<br>
+        「ファイルとして保存」でファイルに保存できます（スマホで保存されない場合はボタンを長押し→「リンク先のファイルをダウンロード」）。`)});
 }
 // navigator.clipboard.writeText()はPromiseベースで、一部のiOSブラウザ
 // （Braveなど）では許可待ちのまま解決も失敗もせず固まることがあり、
 // 「押しても反応が分からない」原因になっていた。ここでは同期的に結果が
 // 分かるdocument.execCommand('copy')のみを使い、戻り値で成否を正確に
 // 判定した上で、ボタンの文字だけでなくトースト通知でもはっきり伝える。
-function copyTextExportArea(btn){
-  const ta = document.getElementById('textExportArea');
+function copyExportText(btn){
+  const ta = document.getElementById('exportTextArea');
   if(!ta) return;
   ta.focus();
   ta.select();
@@ -901,7 +908,7 @@ async function applyGhSettings(){
   const path    = document.getElementById('gh-path').value.trim();
   const enabled = document.getElementById('gh-enabled').checked;
   saveGhSettings(token, repo, path, enabled);
-  document.getElementById('modalContainer').innerHTML='';
+  closeModalContainer();
   if(enabled && token && repo){
     setStatus('loading','GitHub接続テスト中...');
     try{
@@ -1185,8 +1192,6 @@ function load(){
 
 /* parseFeedTitle / getEl / parseRSS は parser.js に移動（DOMParser系の共通処理として抽出） */
 
-/* ── Auto-detect feed name from URL ── */
-let autoFetchTimer = null;
 function showTagSuggestions(val, boxId='tag-suggestions', inputId='f-tags', followId=null){
   const box = document.getElementById(boxId);
   if(!box) return;
@@ -1583,26 +1588,17 @@ function markRevival(f, gapDays, post){
   }
 }
 
-function dismissRevival(id){
-  revivals = revivals.filter(r=>r.id !== id);
-  renderRevivalPanel();
-}
 function dismissAllRevivals(){
   revivals = [];
   renderRevivalPanel();
 }
 
-// 久しぶり更新の履歴は「🔔 通知」の「🎉 久しぶり更新」タブに統合した（openNotifications）
-function openRevivalHistory(){ openNotifications('revival'); }
 // 未確認の「久しぶり」は、以前は履歴の上に「新着」として別枠で出していたが、
 // 同じものが履歴にも載っていて2つ表示されていたため、履歴の中で印を付ける方式にした。
 // 通知を開いた時点の未確認分を覚えておき、閉じるまで「未確認」の印を残す。
-function renderRevivalHistNew(){
+function markUnseenRevivals(){
   renderRevivalHistory.newLinks = new Set(revivals.map(r => r.link));
-  const container = document.getElementById('revivalHistNew');
-  if(container) container.innerHTML = '';
 }
-function closeRevivalHistModal(){ closeNotifications(); }
 function revivalTooltipText(){
   return `新着動画を検知した際、その投稿と直前の投稿の間隔が${revivalThresholdDays}日以上あいていた場合に表示されます`;
 }
@@ -2281,8 +2277,6 @@ function setMark(id, color){
   renderSidebar();
 }
 
-function toggleFavorite(id, btn){ openMarkPopup(id, btn); } // 後方互換
-
 function toggleRegDateInput(id){
   const popup = document.getElementById(`regdate-popup-${id}`);
   if(!popup) return;
@@ -2355,7 +2349,6 @@ function handleStatusbarClick(){
 function openModalMobile(){ openModal(); closeDrawer(); }
 function refreshAllMobile(){ refreshAll(); closeDrawer(); }
 function openLogModalMobile(){ openLogModal(); closeDrawer(); }
-function openRevivalHistoryMobile(){ openRevivalHistory(); closeDrawer(); }
 // #modalContainerに描画する系のモーダル共通のクローズ処理。
 // 背景（バックドロップ）自体をクリックした時だけ閉じる（中身のクリックでは閉じない）。
 // 以前はモーダルカード側にevent.stopPropagation()を付けて防いでいたが、
@@ -2371,13 +2364,13 @@ function isBackdropClick(el, evt){
   return evt.target === el && (lastPointerDownTarget === null || lastPointerDownTarget === el);
 }
 function closeModalContainerIfBackdrop(el, evt){
-  if(isBackdropClick(el, evt)) document.getElementById('modalContainer').innerHTML = '';
+  if(isBackdropClick(el, evt)) closeModalContainer();
 }
 // エクスポート画面の「ファイルとして保存」を押した後、保存（ダウンロード）が始まるのを
 // 少し待ってから画面を閉じる。リンク本来の保存動作はそのまま行われる（preventDefaultしない）。
 function closeExportAfterSave(){
   setTimeout(()=>{
-    document.getElementById('modalContainer').innerHTML = '';
+    closeModalContainer();
     showToast('ファイルの保存を開始しました', 2500);
   }, 400);
 }
@@ -2412,22 +2405,6 @@ function bulkFetchDurationsMobile(){ bulkFetchDurations(); closeDrawer(); }
 function openBulkFreqModalMobile(){ openBulkFreqModal(); closeDrawer(); }
 function openImportModalMobile(){ openImportModal(); closeDrawer(); }
 function exportJSONMobile(){ exportJSON(); closeDrawer(); }
-
-function copyText(text, btn){
-  navigator.clipboard.writeText(text).then(()=>{
-    const orig = btn.textContent;
-    btn.textContent = '✓';
-    btn.style.color = 'var(--accent-mid)';
-    setTimeout(()=>{ btn.textContent = orig; btn.style.color = ''; }, 1500);
-  }).catch(()=>{
-    const ta = document.createElement('textarea');
-    ta.value = text; ta.style.cssText = 'position:fixed;opacity:0';
-    document.body.appendChild(ta); ta.select();
-    document.execCommand('copy'); document.body.removeChild(ta);
-    btn.textContent = '✓';
-    setTimeout(()=>{ btn.textContent = '📋'; }, 1500);
-  });
-}
 
 function changeName(id, val){
   const f = follows.find(x=>x.id===id);
@@ -2812,21 +2789,35 @@ function ytVideoId(url){
   return null;
 }
 
-/* 動画IDから秒数を返す */
-async function fetchYTDurationById(videoId){
-  const res = await fetch(
-    `https://www.googleapis.com/youtube/v3/videos?part=contentDetails,snippet,liveStreamingDetails&id=${videoId}&key=${ytApiKey}`,
-    {signal: AbortSignal.timeout(10000)}
+/* YouTube動画APIへの問い合わせ（1回に最大50件）。動画の長さ・ライブ状態・配信予定時刻を取る */
+function requestYTVideos(ids){
+  return fetch(
+    `https://www.googleapis.com/youtube/v3/videos?part=contentDetails,snippet,liveStreamingDetails&id=${ids.join(',')}&key=${ytApiKey}&maxResults=50`,
+    {signal: AbortSignal.timeout(15000)}
   );
-  if(!res.ok) throw new Error(`API error ${res.status}`);
+}
+/* 応答を「動画ID → 動画の情報」の形にする */
+async function readYTItemMap(res){
   const json = await res.json();
-  const dur = json.items?.[0]?.contentDetails?.duration; // "PT1H23M45S"
-  if(!dur) return 0;
-  let sec = 0;
-  const h = dur.match(/(\d+)H/); if(h) sec += parseInt(h[1])*3600;
-  const m = dur.match(/(\d+)M/); if(m) sec += parseInt(m[1])*60;
-  const s = dur.match(/(\d+)S/); if(s) sec += parseInt(s[1]);
-  return sec;
+  return Object.fromEntries((json.items||[]).map(item=>[item.id, item]));
+}
+/* APIの動画情報を投稿に反映する。duration: 秒数 / -1=不明 / -2=ライブ配信中 / -3=配信予定。
+   長さが分からなかった時だけ false を返す */
+function applyYTVideoItem(post, item){
+  const liveStatus = item.snippet?.liveBroadcastContent; // 'live'|'upcoming'|'none'
+  if(liveStatus==='live'){ post.duration = -2; return true; }
+  if(liveStatus==='upcoming'){
+    post.duration = -3;
+    const scheduledTime = item.liveStreamingDetails?.scheduledStartTime;
+    if(scheduledTime) post.scheduledAt = new Date(scheduledTime);
+    return true;
+  }
+  const dur = item.contentDetails?.duration; // 例: "PT1H23M45S"
+  if(!dur || dur==='PT0S'){ post.duration = -1; return false; }
+  const num = unit => parseInt(dur.match(new RegExp('(\\d+)'+unit))?.[1] || 0);
+  const sec = num('H')*3600 + num('M')*60 + num('S');
+  post.duration = sec > 0 ? sec : -1;
+  return true;
 }
 
 async function fetchDurationsForFollow(f){
@@ -2840,38 +2831,13 @@ async function fetchDurationsForFollow(f){
   const pairs = ytPosts.map(p=>({vid:ytVideoId(p.link), post:p})).filter(x=>x.vid);
   if(!pairs.length) return;
   try{
-    const ids = pairs.map(x=>x.vid).join(',');
-    const res = await fetch(
-      `https://www.googleapis.com/youtube/v3/videos?part=contentDetails,snippet,liveStreamingDetails&id=${ids}&key=${ytApiKey}&maxResults=50`,
-      {signal: AbortSignal.timeout(15000)}
-    );
+    const res = await requestYTVideos(pairs.map(x=>x.vid));
     if(!res.ok) return;
-    const json = await res.json();
-    const itemMap = {};
-    (json.items||[]).forEach(item=>{ itemMap[item.id]=item; });
+    const itemMap = await readYTItemMap(res);
     pairs.forEach(x=>{
       const item = itemMap[x.vid];
-      if(!item){ x.post.duration=-1; return; }
-      // ライブ配信チェック
-      const liveStatus = item.snippet?.liveBroadcastContent; // 'live'|'upcoming'|'none'
-      const dur = item.contentDetails?.duration;
-      if(liveStatus==='live'){
-        x.post.duration = -2; // -2=ライブ配信中
-        return;
-      }
-      if(liveStatus==='upcoming'){
-        x.post.duration = -3; // -3=配信予定
-        // 配信予定時刻を保存
-        const scheduledTime = item.liveStreamingDetails?.scheduledStartTime;
-        if(scheduledTime) x.post.scheduledAt = new Date(scheduledTime);
-        return;
-      }
-      if(!dur || dur==='PT0S'){ x.post.duration=-1; return; }
-      let sec = 0;
-      const h = dur.match(/(\d+)H/); if(h) sec += parseInt(h[1])*3600;
-      const m = dur.match(/(\d+)M/); if(m) sec += parseInt(m[1])*60;
-      const s = dur.match(/(\d+)S/); if(s) sec += parseInt(s[1]);
-      x.post.duration = sec > 0 ? sec : -1;
+      if(item) applyYTVideoItem(x.post, item);
+      else x.post.duration = -1;
     });
     save(true, false); // 自動取得（毎回のRSS取得後に付随して走る）のためユーザー編集扱いにしない
     debouncedRender();
@@ -2911,12 +2877,8 @@ async function bulkFetchDurations(){
   let failed = 0;
   for(let i=0; i<allPosts.length; i+=CHUNK){
     const chunk = allPosts.slice(i, i+CHUNK);
-    const ids = chunk.map(x=>x.vid).join(',');
     try{
-      const res = await fetch(
-        `https://www.googleapis.com/youtube/v3/videos?part=contentDetails,snippet,liveStreamingDetails&id=${ids}&key=${ytApiKey}&maxResults=50`,
-        {signal: AbortSignal.timeout(15000)}
-      );
+      const res = await requestYTVideos(chunk.map(x=>x.vid));
       if(!res.ok){
         const err = await res.json().catch(()=>({}));
         const msg = err.error?.message || `HTTP ${res.status}`;
@@ -2928,28 +2890,11 @@ async function bulkFetchDurations(){
         save(); render();
         return;
       }
-      const json = await res.json();
-      const itemMap = {};
-      (json.items||[]).forEach(item=>{ itemMap[item.id]=item; });
+      const itemMap = await readYTItemMap(res);
       chunk.forEach(x=>{
         const item = itemMap[x.vid];
-        if(!item){ failed++; return; }
-        const liveStatus = item.snippet?.liveBroadcastContent;
-        const dur = item.contentDetails?.duration;
-        if(liveStatus==='live'){ x.post.duration=-2; done++; return; }
-        if(liveStatus==='upcoming'){ 
-          x.post.duration=-3; 
-          const scheduledTime = item.liveStreamingDetails?.scheduledStartTime;
-          if(scheduledTime) x.post.scheduledAt = new Date(scheduledTime);
-          done++; return; 
-        }
-        if(!dur || dur==='PT0S'){ x.post.duration=-1; failed++; return; }
-        let sec = 0;
-        const h = dur.match(/(\d+)H/); if(h) sec += parseInt(h[1])*3600;
-        const m = dur.match(/(\d+)M/); if(m) sec += parseInt(m[1])*60;
-        const s = dur.match(/(\d+)S/); if(s) sec += parseInt(s[1]);
-        x.post.duration = sec > 0 ? sec : -1;
-        done++;
+        if(item && applyYTVideoItem(x.post, item)) done++;
+        else failed++;
       });
       save();
       setStatus('loading', `動画時間を取得中... ${done}/${allPosts.length}件`);
@@ -2989,7 +2934,7 @@ function openApiKeyModal(){
     </div>
   </div>`;
 }
-function closeApiKeyModal(){ document.getElementById('modalContainer').innerHTML=''; }
+function closeApiKeyModal(){ closeModalContainer(); }
 function saveApiKey(){
   const key = document.getElementById('apiKeyInput').value.trim();
   ytApiKey = key;
@@ -3020,7 +2965,7 @@ function openSummaryApiKeyModal(){
     </div>
   </div>`;
 }
-function closeSummaryApiKeyModal(){ document.getElementById('modalContainer').innerHTML=''; }
+function closeSummaryApiKeyModal(){ closeModalContainer(); }
 function saveSummaryApiKey(){
   const key = document.getElementById('summaryApiKeyInput').value.trim();
   geminiApiKey = key;
@@ -3770,11 +3715,6 @@ function renderTimeline(filtered, mode){
       if(!groups[key]){ groups[key]=[]; groupOrder.push({key,label}); }
       groups[key].push(p);
     });
-    let html = '';
-    groupOrder.forEach(({label})=>{
-      html += `<div class="tl-day-label">${label}</div>`;
-      groups[label] || (groups[label] = groups[Object.keys(groups).find(k=>dayLabel(new Date(k))===label)||'']);
-    });
     // グループ順に描画
     let rendered = '';
     groupOrder.forEach(({key,label})=>{
@@ -3906,10 +3846,6 @@ function renderChannelList(list, append=false){
   }
 }
 
-function loadMoreChannels(){
-  renderChannelList(currentFiltered, true);
-}
-
 function renderMain(){
   const main = document.getElementById('main');
   // 列表示のクラスは、チャンネル一覧（renderChannelList）・動画一覧（下のrenderTimeline）の
@@ -4000,7 +3936,7 @@ function openModal(){
   // 開いたらすぐURLを入力（貼り付け）できるよう、URL欄にカーソルを置く
   document.getElementById('f-url')?.focus();
 }
-function closeModal(){ showModal=false; document.getElementById('modalContainer').innerHTML=''; }
+function closeModal(){ showModal=false; closeModalContainer(); }
 
 function handleFormMarkSelect(color){
   formData.markColor = color || null;
@@ -4008,7 +3944,7 @@ function handleFormMarkSelect(color){
 }
 
 function renderModal(){
-  if(!showModal){document.getElementById('modalContainer').innerHTML='';return;}
+  if(!showModal){closeModalContainer();return;}
 
   document.getElementById('modalContainer').innerHTML = `
   <div class="modal-backdrop" data-click="1" data-action="closeIfBackdrop" data-args='["@el","@evt","closeModal"]'>
@@ -4399,7 +4335,7 @@ function renderImportModal(){
 }
 
 function closeImportModal(){
-  document.getElementById('modalContainer').innerHTML='';
+  closeModalContainer();
 }
 
 function execImport(){
@@ -4544,55 +4480,6 @@ async function fetchIconForFollow(f){
   }catch(e){}
 }
 
-async function bulkFetchIcons(){
-  if(!ytApiKey){ openApiKeyModal(); return; }
-
-  const targets = follows.filter(f => !f.iconUrl && ytChannelIdFromUrl(f.url));
-  if(!targets.length){
-    setStatus('ok', 'アイコン取得済みです'); return;
-  }
-
-  setStatus('loading', `アイコンを取得中... 0/${targets.length}件`);
-  const CHUNK = 50;
-  let done = 0;
-
-  for(let i=0; i<targets.length; i+=CHUNK){
-    const chunk = targets.slice(i, i+CHUNK);
-    const ids = chunk.map(f=>ytChannelIdFromUrl(f.url)).join(',');
-    try{
-      const res = await fetch(
-        `https://www.googleapis.com/youtube/v3/channels?part=snippet,statistics&id=${ids}&key=${ytApiKey}&maxResults=50`,
-        {signal: AbortSignal.timeout(15000)}
-      );
-      if(!res.ok){
-        const err = await res.json().catch(()=>({}));
-        setStatus('err', `APIエラー: ${err.error?.message||res.status}`);
-        return;
-      }
-      const json = await res.json();
-      const itemMap = {};
-      (json.items||[]).forEach(item=>{ itemMap[item.id]=item; });
-      chunk.forEach(f=>{
-        const chId = ytChannelIdFromUrl(f.url);
-        const item = itemMap[chId];
-        const iconUrl = item?.snippet?.thumbnails?.default?.url;
-        if(iconUrl){ f.iconUrl = iconUrl; done++; }
-        const subCount = item?.statistics?.subscriberCount;
-        if(subCount != null){ f.subscriberCount = parseInt(subCount); f.subscriberFetchedAt = Date.now(); }
-      });
-      save(false); // ループ中はlocalStorageのみ（GitHub連続コミット防止）
-      setStatus('loading', `アイコンを取得中... ${done}/${targets.length}件`);
-      if(i+CHUNK < targets.length) await new Promise(r=>setTimeout(r,200));
-    }catch(e){
-      setStatus('err', `取得エラー: ${e.message}`); return;
-    }
-  }
-
-  debouncedRender();
-  save(); // 完了後に1回だけGitHub同期
-  setStatus('ok', `アイコンを取得しました（${done}件）`);
-}
-
 /* ── 詳細検索 ──
    検索欄の右の「詳細検索」ボタンから開く。条件はすべて「かつ」で組み合わせる。
    使っている間は左のタグ等の絞り込みは使わず、詳細検索の条件だけで絞り込む。 */
@@ -4713,7 +4600,7 @@ function openAdvSearch(){
 function openAdvSearchMobile(){ closeDrawer(); openAdvSearch(); }
 function closeAdvSearch(){
   advDraft = null;
-  document.getElementById('modalContainer').innerHTML = '';
+  closeModalContainer();
 }
 // 入力のたびに件数だけ更新する（画面全体を描き直すと入力中の文字が消えるため）
 function advSet(key, value){
@@ -4754,7 +4641,7 @@ function applyAdvSearch(){
   if(!advDraft) return;
   advSearch = advCount(advDraft) ? advDraft : null;
   advDraft = null;
-  document.getElementById('modalContainer').innerHTML = '';
+  closeModalContainer();
   updateAdvButton();
   renderMain();
 }
@@ -4906,7 +4793,7 @@ function openBulkFreqModal(){
 }
 
 function closeBulkFreqModal(){
-  document.getElementById('modalContainer').innerHTML = '';
+  closeModalContainer();
 }
 
 function bulkFreqTargetCount(){
@@ -5054,7 +4941,7 @@ function openDuplicateModal(){
 }
 
 function closeDuplicateModal(){
-  document.getElementById('modalContainer').innerHTML = '';
+  closeModalContainer();
 }
 
 function renderDuplicateModal(){
@@ -5150,56 +5037,30 @@ function exportJSON(){
   showExportModal(json);
 }
 
-// iOS向け: JSONを画面表示してコピー/ファイル保存できるモーダル
 // 保存ファイル名用の「今日の日付」（YYYY-MM-DD）。toISOString()は世界標準時なので、
 // 日本時間の0時〜9時は前日の日付になってしまう。端末の時刻（日本時間）で作る。
 function localDateStr(d = new Date()){
   return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
 }
+// JSONエクスポートの画面
 function showExportModal(json){
-  const blob = new Blob([json], {type:'application/json'});
-  const url = URL.createObjectURL(blob);
   const fname = `fraidycat_${localDateStr()}.json`;
   // PC（マウス操作の端末）では開いた時点で自動ダウンロードを試みる。成否はアプリから
-  // 分からないので「試みました」とだけ伝え、ボタンは控えめな「もう一度ダウンロード」にする。User-Agentは偽装される
-  // ことがあるため使わず、マウス操作かどうか（pointer:fine）で見分ける。
+  // 分からないので「試みました」とだけ伝え、ボタンは控えめな「もう一度ダウンロード」にする。
+  // User-Agentは偽装されることがあるため使わず、マウス操作かどうか（pointer:fine）で見分ける。
   const isPC = !!(window.matchMedia && matchMedia('(hover:hover) and (pointer:fine)').matches);
-  const saveBtn = isPC
-    ? `<a class="btn-cancel" href="${url}" download="${fname}"
-           style="text-decoration:none;display:inline-flex;align-items:center"
-           target="_blank" rel="noopener" data-click="1" data-action="closeExportAfterSave"
-           title="保存先の選択をキャンセルした時や、ファイルをもう1つ保存したい時に使います">もう一度ダウンロード</a>`
-    : `<a class="btn-ok" href="${url}" download="${fname}"
-           style="text-decoration:none;display:inline-flex;align-items:center"
-           target="_blank" rel="noopener" data-click="1" data-action="closeExportAfterSave">ファイルとして保存</a>`;
-  const guide = isPC
-    ? `<div style="font-size:13px;font-weight:600;color:var(--text);background:var(--tag-bg);border-radius:8px;padding:8px 10px;margin-bottom:8px">📥 ${esc(fname)} のダウンロードを試みました</div>
-      <div style="font-size:12px;color:var(--text-muted);margin-bottom:10px;line-height:1.6">
-        ブラウザの「ダウンロード」フォルダに保存されたか確認してください。<br>
-        しばらく待ってもダウンロードが開始しない場合は「クリップボードにコピー」でデータを取り出し、メモ帳などに貼り付けて保存できます。
-      </div>`
-    : `<div style="font-size:12px;color:var(--text-muted);margin-bottom:10px;line-height:1.6">
-        「ファイルとして保存」を押してください（保存されない場合はボタンを長押し→「リンク先のファイルをダウンロード」）。コピーして使う場合は「クリップボードにコピー」を押してください。
-      </div>`;
-  document.getElementById('modalContainer').innerHTML = `
-  <div class="modal-backdrop" data-click="1" data-action="closeModalContainerIfBackdrop" data-args='["@el","@evt"]'>
-    <div class="modal" style="max-width:560px">
-      <h2>JSONエクスポート（${follows.length}件）</h2>
-      ${guide}
-      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px">
-        <button class="btn-ok" data-click="1" data-action="copyExportJson" data-args='["@el"]'>クリップボードにコピー</button>
-        ${saveBtn}
-      </div>
-      <textarea id="exportJsonArea" readonly
-        style="width:100%;height:240px;font-family:var(--font-num);font-size:11px;
-        border:1px solid var(--border-strong);border-radius:8px;padding:8px;
-        background:var(--bg);color:var(--text);resize:vertical;-webkit-user-select:all;user-select:all"
-        data-click="1" data-action="selectInputText" data-args='["@el"]'>${esc(json)}</textarea>
-      <div class="modal-actions">
-        <button class="btn-cancel" data-click="1" data-action="closeModalContainer">閉じる</button>
-      </div>
-    </div>
-  </div>`;
+  const common = {title: `JSONエクスポート（${follows.length}件）`, text: json, filename: fname};
+  const url = showExportDialog(isPC ? {
+    ...common,
+    guide: `<div style="font-size:13px;font-weight:600;color:var(--text);background:var(--tag-bg);border-radius:8px;padding:8px 10px;margin-bottom:8px">📥 ${esc(fname)} のダウンロードを試みました</div>`
+      + exportGuideHtml('しばらく待ってもダウンロードが開始しない場合は「クリップボードにコピー」でデータを取り出し、メモ帳などに貼り付けて保存できます。'),
+    saveLabel: 'もう一度ダウンロード',
+    saveClass: 'btn-cancel',
+    saveTitle: '保存先の選択をキャンセルした時や、ファイルをもう1つ保存したい時に使います',
+  } : {
+    ...common,
+    guide: exportGuideHtml('「ファイルとして保存」を押してください（保存されない場合はボタンを長押し→「リンク先のファイルをダウンロード」）。コピーして使う場合は「クリップボードにコピー」を押してください。'),
+  });
   // PC等、<a download>が機能する環境では、モーダル表示と同時に自動で
   // ファイルダウンロードを開始する（PCではファイルが直接保存されて欲しい
   // という要望のため）。UA判定はせず、非表示のリンクを作ってクリックする
@@ -5214,28 +5075,6 @@ function showExportModal(json){
     a.click();
     a.remove();
   }catch(e){}
-}
-
-// navigator.clipboard.writeText()（Promise）は一部のiOSブラウザで許可待ちの
-// まま解決も失敗もせず固まることがあるため使わず、同期的に成否が分かる
-// document.execCommand('copy')のみを使う（copyTextExportAreaと同じ方式）。
-function copyExportJson(btn){
-  const ta = document.getElementById('exportJsonArea');
-  if(!ta) return;
-  ta.focus();
-  ta.select();
-  try{ ta.setSelectionRange(0, ta.value.length); }catch(e){}
-  let ok = false;
-  try{ ok = document.execCommand('copy'); }catch(e){ ok = false; }
-  const orig = btn.textContent;
-  if(ok){
-    btn.textContent = '✓ コピーしました';
-    showToast('クリップボードにコピーしました', 2500);
-  } else {
-    btn.textContent = '✕ コピー失敗';
-    showToast('自動コピーに失敗しました。テキスト欄を長押しして手動でコピーしてください', 4500);
-  }
-  setTimeout(()=>{ btn.textContent = orig; }, 1800);
 }
 
 function importJSON(event){
@@ -5333,14 +5172,14 @@ function retrySingle(id){
   f.error = null;
   f.suspended = false;
   save();
-  document.getElementById('modalContainer').innerHTML='';
+  closeModalContainer();
   enqueueFetch(f, true); // 進捗カウント対象
   fetchTotal = fetchTotal || 1;
 }
 
 /* 全件再試行 */
 function retryAllErrors(ids){
-  document.getElementById('modalContainer').innerHTML=''; // 先にモーダルを閉じる
+  closeModalContainer(); // 先にモーダルを閉じる
   const targets = ids.map(id=>follows.find(x=>x.id===id)).filter(Boolean);
   targets.forEach(f=>{ f.error=null; f.suspended=false; });
   save();
@@ -5355,22 +5194,20 @@ function retryAllErrors(ids){
   drainQueue();
 }
 
-function clearErrorAndRetry(id){ retrySingle(id); } // 後方互換
-
 function suspendFollow(id){
   const f = follows.find(x=>x.id===id);
   if(!f) return;
   f.suspended = true;
   f.error = null;
   save();
-  document.getElementById('modalContainer').innerHTML='';
+  closeModalContainer();
   render();
 }
 
 function suspendAllErrors(){
   follows.forEach(f=>{ if(f.error){ f.suspended=true; f.error=null; } });
   save();
-  document.getElementById('modalContainer').innerHTML='';
+  closeModalContainer();
   render();
 }
 
@@ -5399,39 +5236,14 @@ async function refetchScheduledStatuses(){
   // YouTube APIは1リクエストあたり最大50件のIDを指定可能
   for(let i=0; i<targets.length; i+=50){
     const batch = targets.slice(i, i+50);
-    const ids = batch.map(x=>x.vid).join(',');
     try{
-      const res = await fetch(
-        `https://www.googleapis.com/youtube/v3/videos?part=contentDetails,snippet,liveStreamingDetails&id=${ids}&key=${ytApiKey}&maxResults=50`,
-        {signal: AbortSignal.timeout(15000)}
-      );
+      const res = await requestYTVideos(batch.map(x=>x.vid));
       if(!res.ok) continue;
-      const json = await res.json();
-      const itemMap = {};
-      (json.items||[]).forEach(item=>{ itemMap[item.id]=item; });
+      const itemMap = await readYTItemMap(res);
       batch.forEach(x=>{
         x.p.lastLiveCheck = now;
         const item = itemMap[x.vid];
-        if(!item) return; // 動画が見つからない（削除等）場合は変更しない
-        const liveStatus = item.snippet?.liveBroadcastContent;
-        const dur = item.contentDetails?.duration;
-        if(liveStatus === 'live'){
-          x.p.duration = -2; // ライブ配信中に切り替わった
-          return;
-        }
-        if(liveStatus === 'upcoming'){
-          // まだ予定のまま。予定時刻が更新されていれば反映
-          const scheduledTime = item.liveStreamingDetails?.scheduledStartTime;
-          if(scheduledTime) x.p.scheduledAt = new Date(scheduledTime);
-          return;
-        }
-        // 配信終了 or 通常動画になった → 実際の長さに更新
-        if(!dur || dur==='PT0S'){ x.p.duration = -1; return; }
-        let sec = 0;
-        const h = dur.match(/(\d+)H/); if(h) sec += parseInt(h[1])*3600;
-        const m = dur.match(/(\d+)M/); if(m) sec += parseInt(m[1])*60;
-        const s = dur.match(/(\d+)S/); if(s) sec += parseInt(s[1]);
-        x.p.duration = sec > 0 ? sec : -1;
+        if(item) applyYTVideoItem(x.p, item); // 見つからない（削除等）場合は変更しない
       });
     }catch(e){ /* 通信エラー時は次の周期で再試行 */ }
   }
@@ -6189,7 +6001,6 @@ function openNotifications(tab){
             <span>日以上あいたら「久しぶり」</span>
             <button class="btn-cancel" style="margin-left:auto" data-click="1" data-action="clearRevivalHistory" title="久しぶり更新の履歴をすべて消す">履歴をクリア</button>
           </div>
-          <div id="revivalHistNew"></div>
           <div id="revivalHistBody" style="border-top:1px solid var(--border)"></div>
         </div>
         <div id="notifPaneSns" style="display:none">
@@ -6220,7 +6031,7 @@ function openNotifications(tab){
   notifListSeenAt = notifSeenAt;
   const thr = document.getElementById('revivalThresholdInput');
   if(thr) thr.value = revivalThresholdDays;
-  renderRevivalHistNew(); // 未確認の「久しぶり」は、閉じるまで「新着」として上に残す
+  markUnseenRevivals(); // 未確認の「久しぶり」に、閉じるまで「未確認」の印を付ける
   renderRevivalHistory();
   updateNotifTabCounts(revivals.length, snsUnreadCount() + snsAskItems().length);
   renderNotifList();

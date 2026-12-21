@@ -66,10 +66,6 @@ body{display:flex;flex-direction:column;min-height:100vh}
   color:var(--text-faint);border:none;
   padding:0;margin-left:5px;letter-spacing:0;vertical-align:baseline;
 }
-.tags-scroll{
-  flex:1;display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;align-items:center;
-}
-.tags-scroll::-webkit-scrollbar{display:none}
 .tag-btn{
   white-space:nowrap;font-size:12px;font-family:var(--font-ui);
   padding:4px 10px;border-radius:99px;border:1px solid var(--border);
@@ -115,16 +111,6 @@ body{display:flex;flex-direction:column;min-height:100vh}
 }
 .mobile-tags::-webkit-scrollbar{display:none}
 /* ハンバーガーボタン（PCでは非表示、スマホ・全ブラウザで表示） */
-.menu-btn{
-  display:none;width:40px;height:40px;border-radius:8px;
-  border:1px solid var(--border);background:transparent;
-  cursor:pointer;flex-direction:column;align-items:center;justify-content:center;
-  gap:5px;flex-shrink:0;-webkit-tap-highlight-color:transparent;
-}
-.menu-btn span{
-  display:block;width:18px;height:2px;background:var(--text-muted);
-  border-radius:2px;transition:all 0.2s;
-}
 
 /* ドロワーメニュー（スマホ用） */
 .drawer-backdrop{
@@ -246,11 +232,6 @@ body{display:flex;flex-direction:column;min-height:100vh}
 
 /* PCソートバー */
 /* スマホ用検索バー */
-.mobile-search-bar{
-  display:none;align-items:center;gap:8px;
-  background:var(--surface);border-bottom:1px solid var(--border);
-  padding:6px 14px;position:sticky;top:48px;z-index:39;
-}
 
 .sort-bar{
   display:flex;gap:4px;align-items:center;padding:8px 1rem;
@@ -341,9 +322,7 @@ body{display:flex;flex-direction:column;min-height:100vh}
   .sidebar{display:none}
   .hdr-actions{display:none}
   .sort-bar{display:none}
-  .menu-btn{display:flex}
   .mobile-tags{display:flex}
-  .mobile-search-bar{display:flex}
   .bottom-nav{display:block}
   .main{padding:0.75rem;padding-bottom:calc(110px + max(8px, env(safe-area-inset-bottom)))}
   .statusbar{bottom:calc(52px + max(8px, env(safe-area-inset-bottom)));left:0;right:0;z-index:45;}
@@ -352,11 +331,6 @@ body{display:flex;flex-direction:column;min-height:100vh}
   /* statusbarはモバイルでも表示（更新進捗のため） */
   .fc-row{padding:10px 10px;flex-wrap:wrap;align-items:flex-start;}
   .fc-body{width:calc(100% - 44px);}
-  .fc-right{
-    width:100%;margin-left:44px;
-    padding-top:4px;border-top:0.5px solid var(--border);margin-top:4px;
-    justify-content:flex-start;gap:6px;flex-wrap:wrap;flex-shrink:1;
-  }
   .fc-ago{min-width:auto;}
   .freq-pill{display:inline-flex !important;}
   .fc-del{padding:6px 8px;font-size:16px}
@@ -369,13 +343,6 @@ body{display:flex;flex-direction:column;min-height:100vh}
   .freq-pill{display:none}
 }
 
-/* Group */
-.group-label{
-  font-size:12px;font-weight:700;color:var(--text-muted);
-  margin:1.5rem 0 0.5rem;display:flex;align-items:center;gap:8px;
-}
-.group-label::after{content:'';flex:1;height:1px;background:var(--border)}
-.group-label:first-child{margin-top:0}
 
 /* Follow card */
 .follow-card{
@@ -424,30 +391,16 @@ body{display:flex;flex-direction:column;min-height:100vh}
    隠してしまう問題があったため廃止。代わりにヘッダー/ドロワーの
    「🎉 久しぶり」ボタンにバッジ表示し、クリックで開くモーダルの中で
    確認する方式にした（revival-badge、および久しぶり履歴モーダル内の
-   rv-new-sectionを参照）。 */
+   「未確認」の印を参照）。 */
 .revival-badge{
   display:inline-flex;align-items:center;justify-content:center;
   min-width:16px;height:16px;padding:0 4px;margin-left:2px;
   background:var(--yamabuki);color:#fff;font-size:10px;font-weight:600;
   border-radius:99px;font-family:var(--font-num);flex-shrink:0;
 }
-.rv-new-section{
-  padding:8px 10px;background:linear-gradient(#FFF9E8,#FFF4D6);
-  border-bottom:2px solid #E8C860;
-}
-.rv-new-head{display:flex;align-items:center;gap:8px;margin-bottom:6px}
-.rv-new-title{font-size:12px;font-weight:600;color:#8A6D1A}
-.rv-head{display:flex;align-items:center;gap:10px;margin-bottom:6px}
-.rv-title-main{font-size:13px;font-weight:600;color:#8A6D1A}
-.rv-clear{margin-left:auto;font-size:11px;padding:3px 12px;border-radius:99px;border:1px solid #D8B84A;background:#fff;color:#8A6D1A;cursor:pointer}
-.rv-list{display:flex;flex-direction:column;gap:4px}
-.rv-item{display:flex;align-items:center;gap:8px;padding:4px 6px;background:rgba(255,255,255,0.6);border-radius:6px}
 .rv-badge{flex-shrink:0;font-size:11px;font-weight:600;color:#fff;background:var(--yamabuki);padding:2px 8px;border-radius:99px;font-family:var(--font-num)}
-.rv-link{flex:1;min-width:0;display:flex;flex-direction:column;text-decoration:none;overflow:hidden}
 .rv-name{font-size:12px;font-weight:600;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .rv-title{font-size:11px;color:var(--text-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.rv-x{flex-shrink:0;width:22px;height:22px;border:none;background:transparent;color:var(--text-faint);cursor:pointer;font-size:13px;border-radius:4px}
-.rv-x:hover{background:rgba(0,0,0,0.08)}
 /* 久しぶり更新の通知カード。背景を覆わず画面右下に浮かべるので、表示中も一覧を操作できる */
 .rv-notice{
   position:fixed;right:16px;bottom:40px;z-index:60;
@@ -516,14 +469,6 @@ body{display:flex;flex-direction:column;min-height:100vh}
   overflow:hidden;position:relative;
   border:2px solid transparent;transition:border-color 0.15s;
 }
-.fc-avatar.fc-avatar-clickable{
-  cursor:pointer;
-}
-.fc-avatar.fc-avatar-clickable:hover{
-  opacity:0.85;
-  transform:scale(1.08);
-  transition:transform 0.12s,opacity 0.12s;
-}
 .fc-avatar[data-mark="blue"]  {border-color:#07C;box-shadow:0 0 0 1px #07C;}
 .fc-avatar[data-mark="green"] {border-color:#080;box-shadow:0 0 0 1px #080;}
 .fc-avatar[data-mark="yellow"]{border-color:#E6B800;box-shadow:0 0 0 1px #E6B800;}
@@ -551,12 +496,6 @@ a.fc-name:hover{color:var(--accent);text-decoration:underline;}
   font-size:10px;padding:1px 7px;border-radius:99px;
   background:var(--tag-bg);color:var(--tag-text);flex-shrink:0;
 }
-.fc-snippet{
-  font-size:12px;color:var(--text-muted);margin-top:2px;
-  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
-  font-style:italic;
-}
-.fc-right{display:flex;align-items:center;gap:8px;flex-shrink:0}
 .freq-pill{
   font-size:10px;font-family:var(--font-num);
   padding:2px 7px;border-radius:99px;white-space:nowrap;
@@ -604,7 +543,6 @@ a.fc-name:hover{color:var(--accent);text-decoration:underline;}
 .dp-item{display:flex;align-items:center;gap:6px;padding:5px 0;border-bottom:0.5px solid var(--border)}
 .dp-item:last-child{border-bottom:none}
 .dp-dot{width:4px;height:4px;border-radius:50%;background:var(--border-strong);flex-shrink:0}
-.dp-content{flex:1;min-width:0}
 .dp-date{font-size:11px;font-family:var(--font-num);color:var(--text-faint);
   white-space:nowrap;flex-shrink:0}
 .dp-dur{font-size:11px;font-family:var(--font-num);color:var(--text-muted);
@@ -618,11 +556,6 @@ a.fc-name:hover{color:var(--accent);text-decoration:underline;}
   .dp-dur[data-short="true"]{background:#2A2E45;color:#8B9CC8;border-color:#3A4060;}
   .tl-dur[data-short="true"]{background:#2A2E45;color:#8B9CC8;}
 }
-.dp-dur-fetch{font-size:11px;font-family:var(--font-num);color:var(--accent-mid);
-  background:var(--accent-light);padding:1px 6px;border-radius:4px;
-  border:0.5px solid var(--accent-mid);white-space:nowrap;flex-shrink:0;
-  cursor:pointer;-webkit-tap-highlight-color:transparent}
-.dp-dur-fetch:hover{opacity:0.8}
 .dp-link{
   font-size:13px;color:var(--text);text-decoration:none;flex:1;min-width:0;
   white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
@@ -725,35 +658,12 @@ a.fc-name:hover{color:var(--accent);text-decoration:underline;}
   padding:6px 14px;background:var(--accent-light);
   border-top:1px solid var(--border);flex-wrap:wrap;
 }
-.fc-url-text{
-  flex:1;font-size:11px;font-family:var(--font-num);
-  color:var(--text-muted);overflow:hidden;text-overflow:ellipsis;
-  white-space:nowrap;min-width:0;
-}
 .fc-url-inline{
   font-size:10px;font-family:var(--font-num);
   color:var(--text-faint);
   word-break:break-all;
   flex-shrink:1;min-width:0;
   cursor:default;
-}
-.fc-memo-row{
-  display:flex;align-items:center;gap:8px;
-  padding:6px 12px;background:var(--bg);
-  border-top:1px solid var(--border);
-}
-.fc-memo-input{
-  flex:1;font-size:12px;padding:4px 8px;
-  border:1px solid var(--border-strong);border-radius:6px;
-  background:var(--surface);color:var(--text);
-  font-family:var(--font-ui);outline:none;resize:none;
-  line-height:1.5;height:28px;
-}
-.fc-memo-input:focus{border-color:var(--accent)}
-.fc-memo-badge{
-  font-size:10px;color:var(--text-faint);font-style:italic;
-  margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
-  max-width:200px;
 }
 .fc-memo-inline{
   font-size:11px;color:var(--text-muted);font-style:italic;
@@ -796,10 +706,8 @@ a.fc-name:hover{color:var(--accent);text-decoration:underline;}
 }
 .fc-avatar-col{display:none;flex-shrink:0;}
 @media(max-width:640px){ .fc-preview.fc-preview-exp{display:none;} }
-.fc-right-inline{display:none;align-items:center;gap:6px;margin-left:auto;flex-shrink:0;}
 @media(min-width:641px){
   .fc-avatar-col{display:flex;}
-  .fc-right-inline{display:flex;}
   .fc-preview-title{
     white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
     /* 縮めてよい（縮めないと長いタイトルで右の「要約」ボタンが枠外に押し出される） */
@@ -821,10 +729,6 @@ a.fc-name:hover{color:var(--accent);text-decoration:underline;}
 .fc-preview-title:hover{color:var(--accent);text-decoration:underline;text-underline-offset:3px}
 /* 開いたことのある動画は薄く表示（未視聴を見分けやすく） */
 .fc-preview-title:visited,.tl-title a:visited,.dp-link:visited{color:var(--text-faint)}
-.fc-reg-date{
-  font-size:11px;font-family:var(--font-num);color:var(--text-faint);
-  white-space:nowrap;flex-shrink:0;
-}
 .dp-err{font-size:12px;color:var(--danger);font-style:italic}
 .dp-empty{font-size:12px;color:var(--text-faint);font-style:italic}
 .dp-schedule{
@@ -963,7 +867,6 @@ a.fc-name:hover{color:var(--accent);text-decoration:underline;}
 .tl-dur[data-upcoming="true"]{background:var(--accent);color:#fff;font-weight:700;}
 .tl-dur[data-live-archive="true"]{background:var(--tag-bg);color:var(--text-faint);}
 .tl-dur[data-short="true"]{background:#EDEAF5;color:#5A4C86;border-color:#D6CFE8;}
-.tl-ago{font-size:11px;color:var(--text-faint);font-family:var(--font-num);min-width:52px;text-align:right}
 .tl-day-label{
   font-size:12px;font-weight:700;color:var(--text-muted);
   padding:8px 12px 4px;margin-top:8px;display:flex;align-items:center;gap:8px;
@@ -1012,9 +915,6 @@ a.fc-name:hover{color:var(--accent);text-decoration:underline;}
   border:1px solid var(--accent-mid);color:var(--accent-mid);background:transparent;
   white-space:nowrap;transition:all 0.12s}
 .dup-keep.selected{background:var(--accent);border-color:var(--accent);color:#fff}
-.dup-delete{font-size:11px;padding:2px 8px;border-radius:99px;cursor:pointer;
-  border:1px solid var(--border);color:var(--text-faint);background:transparent;
-  white-space:nowrap;transition:all 0.12s;text-decoration:line-through}
 .dup-no-dups{text-align:center;padding:2rem;color:var(--text-muted);font-size:14px}
 
 /* ソート切り替えローディング */
@@ -1071,7 +971,7 @@ a.fc-name:hover{color:var(--accent);text-decoration:underline;}
 /* キーボード操作時のフォーカス表示 */
 :focus-visible{outline:2px solid var(--accent-mid);outline-offset:2px}
 /* 日付・時間・件数は桁を揃える */
-.fc-preview-date,.dp-date,.tl-datetime,.fc-ago,.tl-ago,.sb-count,.sb-total,.dp-dur,.tl-dur,.fc-sub-count,.statusbar{font-variant-numeric:tabular-nums}
+.fc-preview-date,.dp-date,.tl-datetime,.fc-ago,.sb-count,.sb-total,.dp-dur,.tl-dur,.fc-sub-count,.statusbar{font-variant-numeric:tabular-nums}
 @media (prefers-reduced-motion: reduce){
   *,*::before,*::after{animation-duration:0.01ms !important;animation-iteration-count:1 !important;transition-duration:0.01ms !important}
 }
@@ -1154,11 +1054,6 @@ a.fc-name:hover{color:var(--accent);text-decoration:underline;}
   display:inline-block;margin-left:4px;min-width:15px;padding:0 3px;border-radius:8px;
   background:#fff;color:var(--accent);font-size:11px;font-weight:700;text-align:center;line-height:15px;
 }
-.adv-search-clear{
-  margin-left:2px;font-size:12px;padding:0 2px;cursor:pointer;flex-shrink:0;
-  border:none;background:none;color:var(--text-faint);font-family:var(--font-ui);
-}
-.adv-search-clear:hover{color:var(--text)}
 .search-box .search-input{width:140px}
 .adv-search-btn-drawer{margin:0 0 6px;width:100%;text-align:left;padding:8px 12px;font-size:14px}
 .adv-modal{width:560px;max-height:90vh;display:flex;flex-direction:column;padding:1.25rem 1.5rem}
