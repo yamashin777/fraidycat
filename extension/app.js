@@ -709,6 +709,7 @@ function mergeAutoFieldsFromRemote(remoteList){
     } else if(f.snsDesc === undefined && r.snsDesc !== undefined){ f.snsDesc = r.snsDesc; f.snsHubDesc = r.snsHubDesc; c = true; }
     if(mergeSnsRemoved(f, r)) c = true;
     if(mergeIconChanges(f, r)) c = true;
+    if(mergeNameChanges(f, r)) c = true;
     if(newer(r.yuturaCheckedAt, f.yuturaCheckedAt)){ f.yuturaId = r.yuturaId; f.yuturaCheckedAt = r.yuturaCheckedAt; f.yuturaCheckVer = r.yuturaCheckVer; c = true; }
     if(r.memoTitles && Object.keys(r.memoTitles).some(u => !(f.memoTitles || {})[u])){
       f.memoTitles = {...r.memoTitles, ...(f.memoTitles || {})}; c = true;
@@ -2406,6 +2407,10 @@ function openBulkFreqModalMobile(){ openBulkFreqModal(); closeDrawer(); }
 function openImportModalMobile(){ openImportModal(); closeDrawer(); }
 function exportJSONMobile(){ exportJSON(); closeDrawer(); }
 
+function initialsOf(name){
+  // <>&" は画面にそのまま埋め込むと表示が崩れるため除く
+  return name.replace(/[<>&"]/g,'').split(/[\s\/\-_]+/).slice(0,2).map(w=>w[0]||'').join('').toUpperCase().slice(0,2) || '??';
+}
 function changeName(id, val){
   const f = follows.find(x=>x.id===id);
   if(!f) return;
@@ -2413,7 +2418,7 @@ function changeName(id, val){
   if(!name) return;
   markLocalEdit();
   f.name = name;
-  f.initials = name.split(/[\s\/\-_]+/).slice(0,2).map(w=>w[0]||'').join('').toUpperCase().slice(0,2) || '??';
+  f.initials = initialsOf(name);
   save();
   const nameEl = document.querySelector(`#fc-${id} .fc-name`);
   if(nameEl) nameEl.textContent = name;
@@ -2433,6 +2438,9 @@ function changeUrl(id, val){
   f.yuturaId = null;
   f.yuturaCheckedAt = null;
   f.yuturaCheckVer = null;
+  // 別のチャンネルの名前と比べて「名前が変わった」と誤って通知しないよう、控えを消して覚え直す
+  delete f.ytName;
+  delete f.ytNameAt;
   save();
   render();
   // URL変更時は新しいフィードを最優先で即取得
@@ -5027,6 +5035,7 @@ function exportJSON(){
       iconUrl: f.iconUrl,
       // 自動で集めた情報（無くても次回自動で取り直されるが、バックアップとして含める）
       yuturaId: f.yuturaId, snsAbout: f.snsAbout, snsDesc: f.snsDesc, snsManual: f.snsManual, snsRemoved: f.snsRemoved, snsAskDismissed: f.snsAskDismissed, iconChanges: f.iconChanges,
+      ytName: f.ytName, ytNameAt: f.ytNameAt, nameChanges: f.nameChanges,
     }))
   };
   const json = JSON.stringify(data, null, 2);
@@ -5454,6 +5463,7 @@ async function refreshChannelInfo(){
     if(!ytChannelIdFromUrl(f.url)) return false;
     if(!f.iconUrl) return true;
     if(!f.iconManual && (!f.iconCheckedAt || (now - f.iconCheckedAt) > ICON_MAX_AGE)) return true;
+    if(!f.ytNameAt || (now - f.ytNameAt) > ICON_MAX_AGE) return true; // チャンネル名も1日1回確認
     if(f.snsDesc === undefined) return true; // 説明文のSNSリンクをまだ一度も取得していない
     if(f.subscriberCount == null) return true;
     if(!f.subscriberFetchedAt || (now - f.subscriberFetchedAt) > SUB_MAX_AGE) return true;
@@ -5481,6 +5491,7 @@ async function refreshChannelInfo(){
         const iconUrl = item.snippet?.thumbnails?.default?.url;
         if(iconUrl && !f.iconManual){ noteIconChange(f, f.iconUrl, iconUrl); f.iconUrl = iconUrl; }
         f.iconCheckedAt = Date.now();
+        noteYtName(f, item.snippet?.title);
         // チャンネル説明文に書かれたSNS（X・Instagram・TikTok）のURLも拾う（snsIconsHtml参照）
         const snsBefore = f.snsDesc === undefined ? null : snsAutoOf(f);
         f.snsDesc = extractSnsFromText(item.snippet?.description || '');
@@ -5987,7 +5998,7 @@ function openNotifications(tab){
       <div class="notif-tabs">
         <button class="notif-tab" data-tab="revival" data-click="1" data-action="setNotifTab" data-args='["revival"]'>🎉 久しぶり更新<span class="notif-tab-count" id="notifTabCountRevival"></span></button>
         <button class="notif-tab" data-tab="sns" data-click="1" data-action="setNotifTab" data-args='["sns"]'>⚠ SNS<span class="notif-tab-count" id="notifTabCountSns"></span></button>
-        <button class="notif-tab" data-tab="icon" data-click="1" data-action="setNotifTab" data-args='["icon"]'>🖼 アイコン変更<span class="notif-tab-count" id="notifTabCountIcon"></span></button>
+        <button class="notif-tab" data-tab="icon" data-click="1" data-action="setNotifTab" data-args='["icon"]'>🖼 アイコン・名前<span class="notif-tab-count" id="notifTabCountIcon"></span></button>
       </div>
       <div style="overflow-y:auto;flex:1;min-height:0">
         <div id="notifPaneRevival">
@@ -6016,8 +6027,9 @@ function openNotifications(tab){
         </div>
         <div id="notifPaneIcon" style="display:none">
           <div class="notif-desc">
-            登録しているチャンネルが、YouTubeのアイコン（プロフィール画像）を変えた時の通知です（1日1回確認）。
-            左が前のアイコン、右が新しいアイコンです。チャンネル名を押すと設定パネルが開きます。
+            登録しているチャンネルが、YouTubeのアイコン（プロフィール画像）やチャンネル名を変えた時の通知です（1日1回確認）。
+            左が前のもの、右が新しいものです。チャンネル名を押すと設定パネルが開きます。<br>
+            一覧のチャンネル名も新しい名前に変わります。ご自分で付けた名前は、そのまま残ります。
           </div>
           <div id="iconChangeBody" style="border-top:1px solid var(--border)"></div>
         </div>
@@ -6102,9 +6114,46 @@ function mergeIconChanges(f, r){
   if(c) f.iconChanges = [...map.values()].sort((a, b) => b.at - a.at).slice(0, 3);
   return c;
 }
+/* ── チャンネル名の変更の通知 ──
+   アイコンと同じ1日1回の確認で、YouTube上の名前を follow.ytName に控え、前回と違えば
+   follow.nameChanges（新しい順・最大3件）に記録して知らせる。初回は控えるだけで通知しない。
+   一覧の名前（f.name）は、YouTubeの名前のまま使っている場合だけ新しい名前に合わせる
+   （ユーザーが付け直した名前は変えない）。 */
+function setYtName(f, ytName, at){
+  if(f.ytName && f.ytName !== ytName && f.name === f.ytName){
+    f.name = ytName;
+    f.initials = initialsOf(ytName);
+  }
+  f.ytName = ytName;
+  f.ytNameAt = at;
+}
+function noteYtName(f, title){
+  const name = String(title || '').trim();
+  if(!name) return;
+  if(f.ytName && f.ytName !== name)
+    f.nameChanges = [{old: f.ytName, new: name, at: Date.now()}, ...(f.nameChanges || [])].slice(0, 3);
+  setYtName(f, name, Date.now());
+}
+// 他端末の記録を取り込む（同じ変更は1つにまとめる）。変わったらtrue
+function mergeNameChanges(f, r){
+  let c = false;
+  if(r.ytName && (r.ytNameAt || 0) > (f.ytNameAt || 0)){ setYtName(f, r.ytName, r.ytNameAt); c = true; }
+  const key = e => JSON.stringify([e.old, e.new]);
+  const mine = f.nameChanges || [], have = new Set(mine.map(key));
+  const add = (r.nameChanges || []).filter(e => !have.has(key(e)));
+  if(!add.length) return c;
+  const next = [...mine, ...add].sort((a, b) => b.at - a.at).slice(0, 3);
+  if(JSON.stringify(next) === JSON.stringify(mine)) return c;
+  f.nameChanges = next;
+  return true;
+}
+// アイコンとチャンネル名の変更をまとめて新しい順に返す（isName: チャンネル名の変更）
 function iconChangeItems(){
   const items = [];
-  for(const f of follows) for(const e of (f.iconChanges || [])) items.push({f, e});
+  for(const f of follows){
+    for(const e of (f.iconChanges || [])) items.push({f, e});
+    for(const e of (f.nameChanges || [])) items.push({f, e, isName: true});
+  }
   return items.sort((a, b) => b.e.at - a.e.at);
 }
 function iconUnreadCount(){
@@ -6114,6 +6163,10 @@ function iconPairHtml(e, size){
   const img = (src, label) => `<span class="ic-img" style="width:${size}px;height:${size}px" title="${label}">
     <img src="${esc(src)}" alt="${label}" data-error-action="hideSelf"><span class="ic-img-na">表示<br>不可</span></span>`;
   return `<span class="ic-pair">${img(e.oldData || e.old, '前のアイコン')}<span class="ic-arrow">→</span>${img(e.new, '新しいアイコン')}</span>`;
+}
+// 名前の変更の行に付ける、今のアイコン
+function nowIconHtml(f, size){
+  return `<span class="ic-img" style="width:${size}px;height:${size}px"><span class="ic-img-na">${esc(f.initials || '')}</span>${f.iconUrl ? `<img src="${esc(f.iconUrl)}" alt="" data-error-action="hideSelf">` : ''}</span>`;
 }
 function closeIconChangeNotice(){
   iconNoticeClosedAt = Date.now();
@@ -6134,17 +6187,18 @@ function renderIconChangeNotice(){
   }
   const shown = items.slice(0, 3);
   const rest = items.length - shown.length;
+  const what = items.every(it => it.isName) ? '✏️ チャンネル名' : items.some(it => it.isName) ? '🖼 アイコン・チャンネル名' : '🖼 アイコン';
   box.innerHTML = `
     <div class="rv-notice-head">
-      <span class="rv-notice-title">🖼 アイコンが変わりました（${items.length}件）</span>
+      <span class="rv-notice-title">${what}が変わりました（${items.length}件）</span>
       <button class="rv-notice-x" data-click="1" data-action="closeIconChangeNotice" title="この通知を閉じる（「🔔 通知」から後で確認できます）" aria-label="通知を閉じる">✕</button>
     </div>
     <div class="rv-notice-list">${shown.map(it => `
       <div class="rv-notice-item">
-        ${iconPairHtml(it.e, 36)}
+        ${it.isName ? nowIconHtml(it.f, 36) : iconPairHtml(it.e, 36)}
         <div class="rv-notice-text">
-          <span class="rv-name" data-click="1" data-action="openFollowPanel" data-args="[${it.f.id}]" title="このチャンネルの設定パネルを開く">${esc(it.f.name)}</span>
-          <span class="rv-title">${snsRemovedDate(it.e)}に変更</span>
+          <span class="rv-name" data-click="1" data-action="openFollowPanel" data-args="[${it.f.id}]" title="このチャンネルの設定パネルを開く">${esc(it.isName ? it.e.new : it.f.name)}</span>
+          <span class="rv-title"${it.isName ? ` title="${esc(it.e.old)}"` : ''}>${it.isName ? `前の名前: ${esc(it.e.old)}` : `${snsRemovedDate(it.e)}に変更`}</span>
         </div>
       </div>`).join('')}
     </div>
@@ -6165,7 +6219,16 @@ function renderIconChangeList(){
   if(!body) return;
   const items = iconChangeItems();
   if(!items.length){ body.innerHTML = `<div class="notif-empty">通知はありません</div>`; return; }
-  body.innerHTML = items.map(it => `
+  body.innerHTML = items.map(it => it.isName ? `
+    <div class="notif-item">
+      <span class="notif-date">${snsRemovedDate(it.e)}</span>
+      ${nowIconHtml(it.f, 48)}
+      <div class="notif-text">
+        <div><span class="notif-kind">名前変更</span>${it.e.at > notifListSeenAt ? '<span class="notif-new">未読</span>' : ''}</div>
+        <div>${esc(it.e.old)} <span class="ic-arrow">→</span> <span class="rv-name" data-click="1" data-action="openFollowFromNotif" data-args="[${it.f.id}]" title="このチャンネルの設定パネルを開く">${esc(it.e.new)}</span></div>
+        ${it.f.ytName && it.f.name !== it.f.ytName ? `<div style="font-size:12px;color:var(--text-faint)">一覧では「${esc(it.f.name)}」のままです</div>` : ''}
+      </div>
+    </div>` : `
     <div class="notif-item">
       <span class="notif-date">${snsRemovedDate(it.e)}</span>
       ${iconPairHtml(it.e, 48)}

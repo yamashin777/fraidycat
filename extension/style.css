@@ -1022,6 +1022,12 @@ a.fc-name:hover{color:var(--accent);text-decoration:underline;}
 }
 .notif-tab:hover{color:var(--text)}
 .notif-tab.active{color:var(--accent);border-bottom-color:var(--accent);font-weight:700}
+.notif-text .rv-name{white-space:normal;overflow-wrap:anywhere}
+.notif-text{overflow-wrap:anywhere}
+@media(max-width:640px){
+  .notif-tabs{overflow-x:auto;gap:0}
+  .notif-tab{white-space:nowrap;flex-shrink:0;font-size:12px;padding-left:6px;padding-right:6px}
+}
 .notif-tab-count{display:none;min-width:18px;height:18px;padding:0 5px;border-radius:99px;background:var(--danger);color:#fff;font-size:11px;font-weight:700;align-items:center;justify-content:center}
 .notif-rv-ctrl{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--text-muted);margin-bottom:8px;flex-wrap:wrap}
 .notif-rv-ctrl input{width:56px;padding:3px 5px;border:1px solid var(--border-strong);border-radius:4px;background:var(--bg);color:var(--text);font-size:12px}
