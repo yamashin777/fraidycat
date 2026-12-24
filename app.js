@@ -690,6 +690,8 @@ function mergeAutoFieldsFromRemote(remoteList){
   for(const f of follows){
     const r = rm.get(f.id);
     if(!r) continue;
+    // 片方の端末でURLを変えた直後は、別のチャンネルの情報（前のアイコン・名前・動画）なので混ぜない
+    if(r.url !== f.url) continue;
     let c = false;
     if(newer(r.snsCheckedAt, f.snsCheckedAt)){ f.snsAbout = r.snsAbout; f.snsCheckedAt = r.snsCheckedAt; f.snsCheckVer = r.snsCheckVer; f.snsHubChecked = r.snsHubChecked; c = true; }
     // 「🔔 通知」で「どれでもない」を選んだSNSの候補（どちらかの端末で選んだものは両方残す）
@@ -2432,6 +2434,7 @@ function changeUrl(id, val){
   const url = val.trim();
   if(!url || url === f.url) return;
   markLocalEdit();
+  const channelChanged = ytChannelIdFromUrl(url) !== ytChannelIdFromUrl(f.url || '');
   f.url = url;
   f.error = null;
   // チャンネルが変わった可能性があるのでユーチュラの番号も調べ直す
@@ -2441,6 +2444,8 @@ function changeUrl(id, val){
   // 別のチャンネルの名前と比べて「名前が変わった」と誤って通知しないよう、控えを消して覚え直す
   delete f.ytName;
   delete f.ytNameAt;
+  // アイコンも同じ理由で消し、新しいチャンネルのものを取り直す（手動で設定したアイコンは残す）
+  if(channelChanged && !f.iconManual){ f.iconUrl = null; f.iconCheckedAt = null; }
   save();
   render();
   // URL変更時は新しいフィードを最優先で即取得
