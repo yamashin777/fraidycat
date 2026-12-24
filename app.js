@@ -1447,6 +1447,7 @@ async function doFetch(f){
   try{
     // 動画を1件も取得できていない（登録直後など）チャンネルは、休止中のプロキシも含めて全て試す
     // （取得失敗時もlastFetchedは記録されるため、postsの有無で判定する）
+    const fetchedUrl = f.url;
     const raw = await fetchRSSRaw(f.url, {ignoreCooldown: !(f.posts && f.posts.length)});
     f = liveFollowOf(f);
     const {feedTitle, posts} = parseRSS(raw);
@@ -1460,6 +1461,7 @@ async function doFetch(f){
     // 既存のposts一覧を保持し、取得時刻・エラー状態のみ更新する。
     const emptyButHadPosts = posts.length === 0 && prevPosts.length > 0;
     if(!emptyButHadPosts) f.posts = posts;
+    if(!emptyButHadPosts && f.url === fetchedUrl) delete f.postsOld; // 今のURLの動画に入れ替わった（forgetAutoSns参照）
     // 最新動画の説明欄に書かれた本人のSNSを拾う（snsFromVideos）
     updateSnsFromVideos(f);
     f.lastFetched = Date.now();
@@ -2446,10 +2448,15 @@ function changeUrl(id, val){
   delete f.ytNameAt;
   // アイコンも同じ理由で消し、新しいチャンネルのものを取り直す（手動で設定したアイコンは残す）
   if(channelChanged && !f.iconManual){ f.iconUrl = null; f.iconCheckedAt = null; }
+  if(channelChanged) forgetAutoSns(f);
   save();
   render();
   // URL変更時は新しいフィードを最優先で即取得
   enqueueFetch(f, false, true);
+  if(channelChanged){ // 説明文（APIキーがある場合）と概要ページ（拡張機能）のSNSも、次の定期確認を待たずに調べ直す
+    setTimeout(refreshChannelInfo, 3000);
+    scheduleSnsResolve(5000);
+  }
 }
 
 function changeMemo(id, val){
@@ -5775,7 +5782,16 @@ function snsFromVideos(f){
   return {found, ask, hub};
 }
 // 動画の説明欄から見つけたSNSを反映する。変わったらtrue
+// 別のチャンネルのURLに変えた時に、前のチャンネルから自動で集めたSNSを忘れる。残しておくと、次の
+// 確認で「SNSリンクが削除された」と誤って通知するため。手動で設定したリンク（snsManual）は残す。
+// postsOld: 動画の一覧がまだ前のチャンネルのもの、という印（新しい一覧を取得できたらdoFetchが外す）
+function forgetAutoSns(f){
+  for(const k of ['snsAbout', 'snsDesc', 'snsHubDesc', 'snsHubVideo', 'snsHubChecked', 'snsVideo', 'snsAsk',
+    'snsRemoved', 'snsAskDismissed', 'snsCheckedAt', 'snsCheckVer']) delete f[k];
+  if((f.posts || []).length) f.postsOld = true;
+}
 function updateSnsFromVideos(f){
+  if(f.postsOld) return false; // 前のチャンネルの動画の説明欄からは拾わない
   const {found, ask, hub} = snsFromVideos(f);
   const before = JSON.stringify([f.snsVideo, f.snsAsk, f.snsHubVideo]);
   // 一度見つかったものは、説明欄に書かれなくなった動画が続いても消さない（新しく見つかったもので上書き）
@@ -6506,6 +6522,7 @@ async function resolveSnsFromAbout(f){
       // まとめページが読めなかった時は、前回そこで見つけたものを残す（「消えた」と誤って判断しないため）
       if(hubFailed) for(const k of missing) if(!about[k] && (f.snsAbout || {})[k]) about[k] = f.snsAbout[k];
     }
+    if(ytChannelIdFromUrl(f.url || '') !== chId) return true; // 調べている間に別のチャンネルのURLに変わった
     const before = f.snsCheckedAt ? snsAutoOf(f) : null;
     f.snsAbout = about;
     if(before) noteSnsRemovals(f, before);
