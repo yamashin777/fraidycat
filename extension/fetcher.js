@@ -168,6 +168,113 @@ async function fetchHtmlViaProxy(url){
   throw new Error(attempts.map(a=>`${a.proxy}:${a.ok?'OK':a.reason}`).join(' / ') || 'HTMLページの取得に失敗');
 }
 
+/*
+ * ── 予備ルート: YouTubeの公式API ──
+ * YouTubeのRSS配信が503等で止まることがあるため、RSSで取れなかった時だけ使う。
+ * APIキーが未設定なら何もしない。APIは1日1万回分の無料枠を動画の長さの取得等と
+ * 分け合うので、予備ルートで使うのは1日 YT_API_DAILY_MAX 回まで（日付は米国太平洋時間で変わる）。
+ */
+const YT_API_NAME = 'youtube-api';
+const YT_API_DAILY_MAX = 5000;
+const YT_API_STATE_KEY = 'fraidycat_yt_api_use'; // {day, n, pauseUntil, dayOver}
+const ytApiStorage = typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local;
+// 予備ルートで取れているチャンネルは、短い更新頻度でも1時間に1回までにして回数を抑える
+// （app.jsのshouldRefetchとbackground.jsのbgShouldRefetchで使う）
+const YT_API_MIN_INTERVAL_MS = 60 * 60 * 1000;
+
+async function ytApiKeyForFallback(){
+  if(typeof ytApiKey !== 'undefined') return ytApiKey; // 画面側（app.js）
+  if(!ytApiStorage) return '';
+  return (await ytApiStorage.get('fraidycat_yt_api_key')).fraidycat_yt_api_key || '';
+}
+// 使用状況の読み書き（画面と拡張機能の裏側で共有）。同時に来た分の数え漏れを防ぐため1つずつ行う
+let ytApiStateQueue = Promise.resolve();
+function updateYtApiState(change){
+  const run = async () => {
+    let st = null;
+    try{
+      st = ytApiStorage ? (await ytApiStorage.get(YT_API_STATE_KEY))[YT_API_STATE_KEY]
+        : JSON.parse(localStorage.getItem(YT_API_STATE_KEY) || 'null');
+    }catch(e){}
+    const day = new Date().toLocaleDateString('en-US', {timeZone:'America/Los_Angeles'});
+    if(!st || st.day !== day) st = {day, n:0, pauseUntil:(st && st.pauseUntil) || 0};
+    const result = change(st);
+    try{
+      if(ytApiStorage) await ytApiStorage.set({[YT_API_STATE_KEY]: st});
+      else localStorage.setItem(YT_API_STATE_KEY, JSON.stringify(st));
+    }catch(e){}
+    return result;
+  };
+  const p = ytApiStateQueue.then(run);
+  ytApiStateQueue = p.catch(()=>{});
+  return p;
+}
+// 再生リストの中身を新しい順に返す。リストが無い（ショートが1本も無い等）場合は空
+async function ytApiPlaylist(listId, key){
+  const stop = await updateYtApiState(st => {
+    if(st.dayOver || st.n >= YT_API_DAILY_MAX) return 'APIの1日の上限';
+    if(Date.now() < st.pauseUntil) return 'API休止中';
+    st.n++;
+    return '';
+  });
+  if(stop) throw new Error(stop);
+  const r = await fetch(`https://www.googleapis.com/youtube/v3/playlistItems?part=snippet,contentDetails&maxResults=15&playlistId=${listId}&key=${encodeURIComponent(key)}`, {signal:AbortSignal.timeout(12000)});
+  if(r.status === 404) return [];
+  if(!r.ok){
+    const reason = (await r.json().catch(()=>null))?.error?.errors?.[0]?.reason || '';
+    const over = /quotaExceeded|dailyLimitExceeded/.test(reason);
+    // キーの誤り・制限などは続けて呼んでも直らないので1時間休む
+    if(r.status === 400 || r.status === 401 || r.status === 403) await updateYtApiState(st => { if(over) st.dayOver = true; else st.pauseUntil = Date.now() + 60*60*1000; });
+    throw new Error(over ? 'APIの1日の上限' : `${YT_API_NAME} HTTP ${r.status}`);
+  }
+  return (await r.json()).items || [];
+}
+/*
+ * RSSと同じ形（最新5件）で返す。prev は今持っている投稿の一覧。同じ動画はURL・長さを引き継ぎ、
+ * 初めて見る動画がある時だけ、ショートかどうか・メンバー限定かどうかを調べる。
+ * （RSSのショートのURLは /shorts/ 形式。揃えないと「ショートを除く」が効かない）
+ */
+const ytMembersOnly = new Set(); // メンバー限定と分かった動画のID（毎回調べ直して回数を使わないため）
+async function fetchViaYtApi(url, prev){
+  const ch = (url.match(/youtube\.com\/feeds\/videos\.xml\?(?:.*&)?channel_id=UC([\w-]{22})/) || [])[1];
+  if(!ch) return null;
+  const key = await ytApiKeyForFallback();
+  if(!key) return null;
+  const vidOf = it => it.contentDetails?.videoId || it.snippet?.resourceId?.videoId;
+  const dateOf = it => it.contentDetails?.videoPublishedAt || it.snippet?.publishedAt || '';
+  let items = (await ytApiPlaylist('UU' + ch, key))
+    .filter(it => vidOf(it) && !ytMembersOnly.has(vidOf(it)) && !/^(Private|Deleted) video$/.test(it.snippet?.title || ''))
+    .sort((a, b) => dateOf(b).localeCompare(dateOf(a)));
+  const known = new Map();
+  for(const p of prev || []){
+    const id = (String(p.link || '').match(/(?:[?&]v=|\/shorts\/)([\w-]{11})/) || [])[1];
+    if(id) known.set(id, p);
+  }
+  let shorts = new Set();
+  if(items.slice(0, 5).some(it => !known.has(vidOf(it)))){
+    const ids = kind => ytApiPlaylist(kind + ch, key).then(l => new Set(l.map(vidOf)), () => new Set());
+    const [sh, members] = await Promise.all([ids('UUSH'), ids('UUMO')]);
+    shorts = sh;
+    items = items.filter(it => known.has(vidOf(it)) || !members.has(vidOf(it)));
+    members.forEach(id => { if(!known.has(id)) ytMembersOnly.add(id); });
+  }
+  if(!items.length) throw new Error('動画がありません');
+  return {ytapi: {
+    feedTitle: items[0].snippet.videoOwnerChannelTitle || items[0].snippet.channelTitle || '',
+    posts: items.slice(0, 5).map(it => {
+      const id = vidOf(it), old = known.get(id);
+      return {
+        title: it.snippet.title || '(無題)',
+        link: old ? old.link : shorts.has(id) ? `https://www.youtube.com/shorts/${id}` : `https://www.youtube.com/watch?v=${id}`,
+        date: dateOf(it) || null,
+        duration: old && old.duration > 0 ? old.duration : null, // 予定・ライブ中は変わるので引き継がない
+        rssUpdated: (old && old.rssUpdated) || null,
+        description: it.snippet.description || '',
+      };
+    }),
+  }};
+}
+
 // CORSプロキシを介さない直接取得（対応しているサイトのみ成功する）
 async function fetchDirect(url){
   const r = await fetch(url, {signal:AbortSignal.timeout(8000), mode:'cors'});
@@ -179,6 +286,7 @@ async function fetchDirect(url){
 
 // opts.ignoreCooldown: 休止中のプロキシも含めて全て試す（登録時の確認など、
 // 1回きりで確実に結果が欲しい場面用。定期取得では休止判定を尊重する）
+// opts.prev: 今持っている投稿の一覧（予備ルートで使う。fetchViaYtApi参照）
 async function fetchRSSRaw(url, opts){
   const ignoreCooldown = !!(opts && opts.ignoreCooldown);
   let lastErr;
@@ -205,6 +313,26 @@ async function fetchRSSRaw(url, opts){
     }
   }
 
+  // 予備ルート（公式API）。拡張機能ではRSSの直接取得に失敗したらすぐ、Web版では
+  // 中継サーバーを2つ試してだめなら使う（全部待つと1分近くかかるため）。使うのは1回だけ
+  let apiTried = false;
+  const tryApi = async () => {
+    if(apiTried) return null;
+    apiTried = true;
+    try{
+      const r = await fetchViaYtApi(url, opts && opts.prev);
+      if(!r) return null;
+      lastUsedProxy = YT_API_NAME;
+      attempts.push({proxy:YT_API_NAME, ok:true});
+      lastProxyAttempts = attempts;
+      return r;
+    }catch(e){
+      attempts.push({proxy:YT_API_NAME, ok:false, reason:humanizeProxyError(e?.message)});
+      return null;
+    }
+  };
+  if(isExtensionContext){ const r = await tryApi(); if(r) return r; }
+
   const now0 = Date.now();
 
   // 全プロキシが休止中の場合、以前は最も早く明ける1つだけ試してすぐ諦めていたが、
@@ -214,6 +342,8 @@ async function fetchRSSRaw(url, opts){
   const available = [];
   for(let i=0; i<n; i++) if(now0 >= proxyCooldownUntil[i]) available.push(i);
   if(available.length === 0 && !ignoreCooldown){
+    const viaApi = await tryApi();
+    if(viaApi) return viaApi;
     const order2 = Array.from({length:n}, (_,i)=>i).sort((a,b)=>proxyCooldownUntil[a]-proxyCooldownUntil[b]);
     for(const i of order2){
       const pname = PROXY_NAMES[i] || `p${i}`;
@@ -245,6 +375,7 @@ async function fetchRSSRaw(url, opts){
     const pname = PROXY_NAMES[i] || `p${i}`;
     // クールダウン中のプロキシはスキップ（ログには残さない）
     if(!ignoreCooldown && Date.now() < proxyCooldownUntil[i]) continue;
+    if(attempts.length >= 2){ const r = await tryApi(); if(r) return r; }
     lastUsedProxy = pname;
     if(typeof loadingCount !== 'undefined' && loadingCount > 0 && typeof updateFetchStatus === 'function') updateFetchStatus();
     try{
@@ -265,6 +396,8 @@ async function fetchRSSRaw(url, opts){
       }
     }
   }
+  const viaApi = await tryApi();
+  if(viaApi) return viaApi;
   lastProxyAttempts = attempts;
   const detail = attempts.map(a=>`${a.proxy}:${a.ok?'OK':a.reason}`).join(' / ');
   throw new Error(detail || '全プロキシ失敗');

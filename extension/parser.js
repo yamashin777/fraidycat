@@ -67,6 +67,13 @@ function getEl(node, ...names){
 }
 
 function parseRSS(raw){
+  // 予備ルート（公式API）の結果。fetcher.jsのfetchViaYtApi参照
+  if(raw && raw.ytapi){
+    return {
+      feedTitle: raw.ytapi.feedTitle,
+      posts: raw.ytapi.posts.map(p=>({...p, date: parseDate(p.date)}))
+    };
+  }
   // rss2json format
   if(raw && raw.rss2json){
     const {feed, items} = raw.rss2json;

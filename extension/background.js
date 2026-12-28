@@ -122,8 +122,9 @@ function bgInFailWait(f) {
 }
 function bgShouldRefetch(f) {
   if (f.suspended) return false;
-  const interval = BG_FREQ_INTERVAL[f.freq];
+  let interval = BG_FREQ_INTERVAL[f.freq];
   if (interval == null) return false; // 手動は自動更新しない
+  if (f.viaApi) interval = Math.max(interval, YT_API_MIN_INTERVAL_MS);
   if (bgInFailWait(f)) return false;
   if (!f.lastFetched) return true;
   const jitter = (bgJitterRatio(f.id) * 0.3 - 0.15) * interval; // -15%〜+15%
@@ -154,8 +155,8 @@ async function runBackgroundRefreshTick() {
   for (const f of batch) {
     const startAt = Date.now();
     try {
-      const raw = await fetchRSSRaw(f.url);
-      const parsed = await parseFeedViaOffscreen(raw);
+      const raw = await fetchRSSRaw(f.url, { prev: f.posts });
+      const parsed = raw.ytapi || await parseFeedViaOffscreen(raw);
       // date は chrome.storage への保存前にISO文字列へ正規化する
       // （app.js側のsave()と同じ規約。読み込み側のload()/reconcileFromChromeStorage()が
       // 文字列からDateへ復元する前提）
@@ -170,7 +171,7 @@ async function runBackgroundRefreshTick() {
       // 後段のマージ（{...f, ...r}）が既存のf.postsをそのまま残すようにする。
       const prevPosts = Array.isArray(f.posts) ? f.posts : [];
       const emptyButHadPosts = normPosts.length === 0 && prevPosts.length > 0;
-      const update = { id: f.id, lastFetched: Date.now(), error: null, failCount: 0, lastTriedAt: null };
+      const update = { id: f.id, lastFetched: Date.now(), error: null, failCount: 0, lastTriedAt: null, viaApi: !!raw.ytapi };
       if (!emptyButHadPosts) update.posts = normPosts;
       if (parsed.feedTitle && f.name === f.url) update.name = parsed.feedTitle;
       results.push(update);

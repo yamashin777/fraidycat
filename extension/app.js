@@ -722,6 +722,7 @@ function mergeAutoFieldsFromRemote(remoteList){
       f.lastFetched = r.lastFetched;
       f.error = r.error || null;
       clearFail(f);
+      setViaApi(f, r.viaApi);
       c = true;
     }
     if(c) changed++;
@@ -1468,7 +1469,7 @@ async function doFetch(f){
     // 動画を1件も取得できていない（登録直後など）チャンネルは、休止中のプロキシも含めて全て試す
     // （取得失敗時もlastFetchedは記録されるため、postsの有無で判定する）
     const fetchedUrl = f.url;
-    const raw = await fetchRSSRaw(f.url, {ignoreCooldown: !(f.posts && f.posts.length)});
+    const raw = await fetchRSSRaw(f.url, {ignoreCooldown: !(f.posts && f.posts.length), prev: f.posts});
     f = liveFollowOf(f);
     const {feedTitle, posts} = parseRSS(raw);
     // 久しぶり更新の検出: 取得前の最新動画リンクを控える
@@ -1487,6 +1488,7 @@ async function doFetch(f){
     f.lastFetched = Date.now();
     f.error = null;
     clearFail(f);
+    setViaApi(f, raw.ytapi);
     if(hadError){
       const shortName = f.name.length > 16 ? f.name.slice(0, 16) + '…' : f.name;
       showToast(`✓ ${shortName} の取得が回復しました`, 4000);
@@ -1557,11 +1559,14 @@ function inFailWait(f){
   const steps = neverFetched(f) ? [10, 30, 60, 180, 360] : [10, 30, 60];
   return Date.now() - f.lastTriedAt < steps[Math.min(f.failCount, steps.length) - 1] * 60 * 1000;
 }
+// 直近の取得が予備ルート（公式API）だったかどうかの印
+function setViaApi(f, on){ if(on) f.viaApi = true; else delete f.viaApi; }
 function clearFail(f){ delete f.failCount; delete f.lastTriedAt; }
 function shouldRefetch(f){
   if(f.suspended) return false;
-  const interval = FREQ_INTERVAL[f.freq];
+  let interval = FREQ_INTERVAL[f.freq];
   if(interval == null) return false; // 手動は自動更新しない
+  if(f.viaApi) interval = Math.max(interval, YT_API_MIN_INTERVAL_MS);
   if(inFailWait(f)) return false;
   if(!f.lastFetched) return true;
   // 同じ更新頻度のチャンネルが全て同じタイミングで一斉に「更新対象」になると、
@@ -5409,6 +5414,7 @@ async function reconcileFromChromeStorage(){
         })).filter(p => !p.date || !isNaN(p.date.getTime()));
         f.lastFetched = bg.lastFetched;
         clearFail(f);
+        setViaApi(f, bg.viaApi);
         f.error = bg.error !== undefined ? bg.error : f.error;
         if(bg.name) f.name = bg.name;
         changed = true;
