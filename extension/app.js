@@ -3708,10 +3708,12 @@ function dayLabel(date){
   if(!date) return '日付不明';
   const now = new Date();
   const d = new Date(date);
-  const diffDays = Math.floor((now - d) / 86400000);
+  // 24時間単位ではなく日付で数える（一昨日の夜の動画が「昨日」に入らないように）
+  const dayStart = x => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  const diffDays = Math.round((dayStart(now) - dayStart(d)) / 86400000);
   if(diffDays === 0) return '今日';
   if(diffDays === 1) return '昨日';
-  if(diffDays < 7) return `${diffDays}日前`;
+  if(diffDays > 0 && diffDays < 7) return `${diffDays}日前`;
   return d.toLocaleDateString('ja-JP', {month:'long', day:'numeric'});
 }
 
