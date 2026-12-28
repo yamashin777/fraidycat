@@ -23,6 +23,34 @@ function looksLikeFeed(text){
   return /<entry[\s>]|<item[\s>]/i.test(text || '');
 }
 
+/*
+ * ── 自動取得が止まっていないかの見張り ──
+ * 画面側（app.jsのcheckFetchHealth）と拡張機能の裏側（background.js）の両方から使う。
+ * 予定の間隔を大きく過ぎても取得できていないチャンネル（遅れ）を数え、2割以上（最低5件）
+ * なら異常とみなす。動画を1本も取得できず失敗しているもの（消えたチャンネル等）は数えない。
+ */
+const HEALTH_INTERVAL_MIN = {'5分':5, '15分':15, '30分':30, '1時間':60, '6時間':360, '1日':1440};
+function fetchHealth(list, now){
+  let total = 0, late = 0, failed = 0, lastOk = 0;
+  for(const f of list || []){
+    const min = HEALTH_INTERVAL_MIN[f.freq];
+    if(!min || f.suspended) continue;
+    if(f.error && !(f.posts && f.posts.length)) continue;
+    total++;
+    lastOk = Math.max(lastOk, f.lastFetched || 0);
+    const since = f.lastFetched || f.registeredAt || now;
+    if(now - since > (min * 1.5 + 60) * 60000){ late++; if(f.error) failed++; }
+  }
+  return {total, late, failed, lastOk, bad: late >= 5 && late >= total * 0.2};
+}
+// PCのスリープ明けやアプリを開いた直後は遅れていて当然なので、続けて1時間動いていてから判定する。
+// state: {since, last}。見張りの間隔が15分以上空いたら、止まっていたとみなして数え直す
+const HEALTH_WARMUP_MS = 60 * 60 * 1000;
+function healthAwake(state, now){
+  const s = state && now >= state.last && now - state.last < 15 * 60 * 1000 ? {since: state.since, last: now} : {since: now, last: now};
+  return {state: s, ready: s.since <= now - HEALTH_WARMUP_MS};
+}
+
 const PROXIES = [
   async url => {
     const r = await fetch(`https://api.allorigins.win/get?url=${encodeURIComponent(url)}`, {signal:AbortSignal.timeout(12000)});

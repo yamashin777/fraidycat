@@ -431,6 +431,10 @@ body{display:flex;flex-direction:column;min-height:100vh}
   border:none;background:var(--accent);color:#fff;cursor:pointer;
 }
 .rv-notice-open:hover{opacity:0.88}
+/* 自動取得が止まっている時の通知（ほかの通知と重ならないよう画面の上側に出す） */
+.rv-notice.health-notice{top:106px;bottom:auto;border-left-color:var(--danger)}
+.health-text{font-size:12px;line-height:1.7;color:var(--text)}
+@media(max-width:640px){.rv-notice.health-notice{top:64px}}
 /* アイコン変更の通知（前のアイコン → 新しいアイコン） */
 .ic-notice{border-left-color:var(--accent)}
 .ic-pair{display:inline-flex;align-items:center;gap:4px;flex-shrink:0}

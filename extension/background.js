@@ -198,6 +198,25 @@ async function runBackgroundRefreshTick() {
   await chrome.storage.local.set({ fraidycat_follows: merged });
 }
 
+/*
+ * ── 自動取得が止まっていないかの見張り（画面とは別に動く） ──
+ * 画面側のプログラムが起動時に止まってしまうと、画面の通知（app.jsのcheckFetchHealth）も
+ * 出せない。1分ごとにここでも確かめ、異常なら拡張機能のアイコンに赤い「!」を付ける。
+ */
+async function checkBgHealth() {
+  const now = Date.now();
+  const got = await chrome.storage.local.get(['fraidycat_follows', 'fraidycat_bg_health']);
+  const awake = healthAwake(got.fraidycat_bg_health, now);
+  await chrome.storage.local.set({ fraidycat_bg_health: awake.state });
+  const h = fetchHealth(got.fraidycat_follows, now);
+  const bad = awake.ready && h.bad;
+  await chrome.action.setBadgeBackgroundColor({ color: '#C62828' });
+  await chrome.action.setBadgeText({ text: bad ? '!' : '' });
+  await chrome.action.setTitle({ title: bad
+    ? `Fraidycat Clone：自動取得が止まっている可能性があります（${h.total}件中${h.late}件が遅れています）`
+    : 'Fraidycat Cloneを開く' });
+}
+
 function ensureBgAlarm() {
   chrome.alarms.create(BG_ALARM_NAME, { periodInMinutes: 1 });
 }
@@ -209,6 +228,7 @@ ensureBgAlarm();
 
 chrome.alarms.onAlarm.addListener((alarm) => {
   if (alarm.name !== BG_ALARM_NAME) return;
+  checkBgHealth().catch((e) => console.error('fraidycat: 見張りでエラー', e));
   runBackgroundRefreshTick().catch((e) => {
     console.error('fraidycat: バックグラウンド更新tickでエラー', e);
   });

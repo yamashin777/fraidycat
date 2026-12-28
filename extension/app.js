@@ -5374,6 +5374,9 @@ const SNS_HUB_OWN_ACCOUNTS = new Set([
   'https://x.com/linktree_', 'https://www.instagram.com/linktree_/', 'https://www.tiktok.com/@linktree',
 ]);
 let notifTab = 'revival';
+let healthState = null;      // 見張りが続けて動いている時間（fetcher.jsのhealthAwake）
+let healthClosedAt = 0;      // 「自動取得が止まっている」の通知を✕で閉じた日時（24時間は出さない）
+try{ healthClosedAt = Number(localStorage.getItem('fraidycat_health_closed')) || 0; }catch(e){}
 let iconNoticeClosedAt = 0;
 try{ iconNoticeClosedAt = Number(localStorage.getItem('fraidycat_icon_notice_closed')) || 0; }catch(e){}
 
@@ -6298,6 +6301,52 @@ function renderIconChangeList(){
       </div>
     </div>`).join('');
 }
+/* ── 自動取得が止まっていないかの見張り ──
+   5分ごとに遅れているチャンネルを数え（fetcher.jsのfetchHealth）、多ければ画面上部に知らせる。
+   直れば自動で消える。画面のプログラム自体が止まった場合は、拡張機能のアイコンに出る
+   赤い「!」（background.js）で気づける。 */
+function checkFetchHealth(){
+  const now = Date.now();
+  const a = healthAwake(healthState, now);
+  healthState = a.state;
+  const h = fetchHealth(follows, now);
+  renderHealthNotice(a.ready && h.bad && now - healthClosedAt > 24 * 60 * 60 * 1000 ? h : null);
+}
+function renderHealthNotice(h){
+  let box = document.getElementById('healthNotice');
+  if(!h){ if(box) box.remove(); return; }
+  if(!box){
+    box = document.createElement('div');
+    box.id = 'healthNotice';
+    box.className = 'rv-notice health-notice';
+    box.setAttribute('role', 'alert');
+    document.body.appendChild(box);
+  }
+  box.innerHTML = `
+    <div class="rv-notice-head">
+      <span class="rv-notice-title">⚠ 自動取得が止まっている可能性があります</span>
+      <button class="rv-notice-x" data-click="1" data-action="closeHealthNotice" title="閉じる（直らなければ24時間後にもう一度知らせます）" aria-label="通知を閉じる">✕</button>
+    </div>
+    <div class="health-text">${h.total}チャンネルのうち${h.late}件が、予定の時間を大きく過ぎても更新できていません。<br>
+      最後に取得できた日時：${h.lastOk ? esc(fmtDatetime(new Date(h.lastOk))) : 'なし'}<br>
+      ${h.failed >= h.late / 2 ? '取得の失敗が多く、YouTubeや通信の不調かもしれません。' : '失敗ではなく、順番が回っていないようです。アプリの不具合かもしれません。'}</div>
+    <div class="rv-notice-foot">
+      <button class="rv-notice-open" data-click="1" data-action="refreshFromHealth">今すぐ更新</button>
+    </div>`;
+}
+function closeHealthNotice(){
+  healthClosedAt = Date.now();
+  try{ localStorage.setItem('fraidycat_health_closed', String(healthClosedAt)); }catch(e){}
+  renderHealthNotice(null);
+}
+// 更新してみて、1時間たっても直らなければもう一度知らせる
+function refreshFromHealth(){
+  healthState = null;
+  renderHealthNotice(null);
+  refreshAll();
+}
+checkFetchHealth();
+setInterval(checkFetchHealth, 5 * 60 * 1000);
 function openNotificationsMobile(){ openNotifications(); closeDrawer(); }
 function closeNotifications(){
   const m = document.getElementById('notifModal');
