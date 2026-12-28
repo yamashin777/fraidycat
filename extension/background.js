@@ -114,10 +114,17 @@ function bgJitterRatio(id) {
   for (let i = 0; i < s.length; i++) { h = (h * 31 + s.charCodeAt(i)) >>> 0; }
   return (h % 10000) / 10000;
 }
+// app.js の inFailWait と同じ。失敗が続くチャンネルだけで毎回の枠（BG_BATCH_SIZE）が埋まるのを防ぐ
+function bgInFailWait(f) {
+  if (!f.failCount || !f.lastTriedAt) return false;
+  const steps = !(f.posts && f.posts.length) ? [10, 30, 60, 180, 360] : [10, 30, 60];
+  return Date.now() - f.lastTriedAt < steps[Math.min(f.failCount, steps.length) - 1] * 60 * 1000;
+}
 function bgShouldRefetch(f) {
   if (f.suspended) return false;
   const interval = BG_FREQ_INTERVAL[f.freq];
   if (interval == null) return false; // 手動は自動更新しない
+  if (bgInFailWait(f)) return false;
   if (!f.lastFetched) return true;
   const jitter = (bgJitterRatio(f.id) * 0.3 - 0.15) * interval; // -15%〜+15%
   return Date.now() - f.lastFetched > interval + jitter;
@@ -163,7 +170,7 @@ async function runBackgroundRefreshTick() {
       // 後段のマージ（{...f, ...r}）が既存のf.postsをそのまま残すようにする。
       const prevPosts = Array.isArray(f.posts) ? f.posts : [];
       const emptyButHadPosts = normPosts.length === 0 && prevPosts.length > 0;
-      const update = { id: f.id, lastFetched: Date.now(), error: null };
+      const update = { id: f.id, lastFetched: Date.now(), error: null, failCount: 0, lastTriedAt: null };
       if (!emptyButHadPosts) update.posts = normPosts;
       if (parsed.feedTitle && f.name === f.url) update.name = parsed.feedTitle;
       results.push(update);
@@ -173,7 +180,7 @@ async function runBackgroundRefreshTick() {
         await addBgFetchLog({ id: f.id, name: f.name, ok: true, count: normPosts.length, ms: Date.now() - startAt });
       }
     } catch (e) {
-      results.push({ id: f.id, error: `取得エラー: ${e.message}` });
+      results.push({ id: f.id, error: `取得エラー: ${e.message}`, failCount: (f.failCount || 0) + 1, lastTriedAt: Date.now() });
       await addBgFetchLog({ id: f.id, name: f.name, ok: false, error: String(e.message || e), ms: Date.now() - startAt });
     }
   }

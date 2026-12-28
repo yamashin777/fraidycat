@@ -721,6 +721,7 @@ function mergeAutoFieldsFromRemote(remoteList){
       f.posts = r.posts.map(p => ({...p, date: p.date ? new Date(p.date) : null}));
       f.lastFetched = r.lastFetched;
       f.error = r.error || null;
+      clearFail(f);
       c = true;
     }
     if(c) changed++;
@@ -1352,6 +1353,24 @@ const MIN_FETCH_GAP_MS = 1000;
 let lastFetchStartAt = 0;
 let drainQueueTimer = null;
 
+// ms後にcbを1回だけ呼ぶ。Chromeは裏にあるタブのsetTimeoutを1分に1回まで遅らせるため、
+// 拡張機能のタブを裏に置いておくと取得が1分に1件しか進まなかった。遅らされない
+// Worker（timer-worker.js）のタイマーを使い、使えない環境では普通のsetTimeoutで動く。
+let wakeWorker = null, wakeSeq = 0;
+const wakeCallbacks = new Map();
+try{
+  wakeWorker = new Worker('timer-worker.js');
+  wakeWorker.onmessage = e => { const run = wakeCallbacks.get(e.data); if(run) run(); };
+  wakeWorker.onerror = () => { wakeWorker = null; };
+}catch(e){ wakeWorker = null; }
+function wakeAfter(ms, cb){
+  const id = ++wakeSeq;
+  const run = () => { if(wakeCallbacks.delete(id)) cb(); };
+  wakeCallbacks.set(id, run);
+  if(wakeWorker) wakeWorker.postMessage({id, ms});
+  setTimeout(run, ms); // Workerが動かない場合の保険（先に来た方だけが実行される）
+}
+
 // priority=true はキューの先頭側に入れる（新規追加したRSSを他の定期取得より先に取得するため）。
 // 優先分どうしは追加順を保つよう、既存の優先分の後ろ・通常分の前に差し込む。
 const priorityFetchIds = new Set();
@@ -1379,7 +1398,8 @@ function drainQueue(){
     const now = Date.now();
     const wait = lastFetchStartAt + MIN_FETCH_GAP_MS - now;
     if(wait > 0){
-      drainQueueTimer = setTimeout(()=>{ drainQueueTimer = null; drainQueue(); }, wait);
+      drainQueueTimer = true;
+      wakeAfter(wait, ()=>{ drainQueueTimer = null; drainQueue(); });
       return;
     }
     const f = fetchQueue.shift();
@@ -1466,6 +1486,7 @@ async function doFetch(f){
     updateSnsFromVideos(f);
     f.lastFetched = Date.now();
     f.error = null;
+    clearFail(f);
     if(hadError){
       const shortName = f.name.length > 16 ? f.name.slice(0, 16) + '…' : f.name;
       showToast(`✓ ${shortName} の取得が回復しました`, 4000);
@@ -1490,6 +1511,7 @@ async function doFetch(f){
   }catch(e){
     f = liveFollowOf(f);
     f.error = `取得エラー: ${e.message}`;
+    if(navigator.onLine !== false){ f.failCount = (f.failCount || 0) + 1; f.lastTriedAt = Date.now(); }
     f.posts = f.posts || [];
     const shortName = f.name.length > 16 ? f.name.slice(0, 16) + '…' : f.name;
     showToast(`⚠ ${shortName} の取得に失敗`, 4000);
@@ -1524,10 +1546,23 @@ function jitterRatio(id){
 
 // まだ動画を1件も取得できていない（登録直後・取得失敗が続いている等）
 function neverFetched(f){ return !(f.posts && f.posts.length); }
+// 他より先に取得するのは、登録直後などまだ一度も失敗していないものだけ。動画が1本も無い・消えた
+// チャンネルを毎回優先すると、それだけが繰り返され、他のチャンネルに順番が回らなくなる
+function fetchFirst(f){ return neverFetched(f) && !f.error; }
+// 取得に失敗したチャンネルは、続けて失敗するほど間隔を空けて再挑戦する（10分→30分→1時間。
+// 動画を1本も取得できていないものは、さらに3時間→6時間）。成功したら元の間隔に戻る。
+// background.js の bgInFailWait と同じロジック
+function inFailWait(f){
+  if(!f.failCount || !f.lastTriedAt) return false;
+  const steps = neverFetched(f) ? [10, 30, 60, 180, 360] : [10, 30, 60];
+  return Date.now() - f.lastTriedAt < steps[Math.min(f.failCount, steps.length) - 1] * 60 * 1000;
+}
+function clearFail(f){ delete f.failCount; delete f.lastTriedAt; }
 function shouldRefetch(f){
   if(f.suspended) return false;
   const interval = FREQ_INTERVAL[f.freq];
   if(interval == null) return false; // 手動は自動更新しない
+  if(inFailWait(f)) return false;
   if(!f.lastFetched) return true;
   // 同じ更新頻度のチャンネルが全て同じタイミングで一斉に「更新対象」になると、
   // プロキシへのアクセスが集中しやすい。チャンネルごとに固定の位相（±15%）を
@@ -2439,6 +2474,7 @@ function changeUrl(id, val){
   const channelChanged = ytChannelIdFromUrl(url) !== ytChannelIdFromUrl(f.url || '');
   f.url = url;
   f.error = null;
+  clearFail(f);
   // チャンネルが変わった可能性があるのでユーチュラの番号も調べ直す
   f.yuturaId = null;
   f.yuturaCheckedAt = null;
@@ -2614,10 +2650,12 @@ function getLiveBadge(p){
           }
         }
       }
-    } else if(rssStale){
-      // 予定時刻の情報自体がない場合でも、RSSが長時間更新されていなければ
-      // 放置された予定とみなしバッジを出さない。
-      return {text:'', attr:''};
+    } else {
+      // YouTubeに開始時刻が入っていない配信予定。何か月も放置された配信枠もあるため、
+      // 投稿から7日以内のものだけ表示する（配信が始まれば「🔴 Live」に変わる）
+      const posted = new Date(p.date || p.rssUpdated || 0);
+      if(!(now - posted < 7 * 24 * 60 * 60 * 1000)) return {text:'', attr:''};
+      text = '予定（時刻未定）';
     }
     return {text, attr:' data-upcoming="true"'};
   }
@@ -2703,7 +2741,7 @@ function setFetchTimes(id, val){
 function checkFetchSchedules(){
   const now = new Date();
   follows.forEach(f=>{
-    if(!f.fetchTimes || f.suspended) return;
+    if(!f.fetchTimes || f.suspended || inFailWait(f)) return;
     const times = f.fetchTimes.split(',').filter(Boolean);
     const lastFetched = f.lastFetched ? new Date(f.lastFetched) : null;
     for(const t of times){
@@ -3790,7 +3828,7 @@ function tlCard(p, mode){
     ${thumbHtml ? `<a href="${esc(p.link)}" target="_blank" rel="noopener" style="flex-shrink:0">${thumbHtml}</a>` : ''}
     <div class="tl-right">
       ${summaryBtnHtml(p.follow, p)}
-      ${durText ? `<span class="tl-dur"${durAttr}>${durText}</span>` : ''}
+      ${durText ? `<span class="tl-dur"${durAttr}>${durText.replace('（時刻未定）', '<span class="tl-tbd">（時刻未定）</span>')}</span>` : ''}
     </div>
   </div>`;
 }
@@ -5140,7 +5178,7 @@ function importJSON(event){
 setInterval(()=>{
   // 5分ごとにチェック（60秒から延長）
   // 動画を1件も取得できていないチャンネル（登録直後など）は最優先で取得する
-  follows.forEach(f=>{ if(shouldRefetch(f)) enqueueFetch(f, false, neverFetched(f)); });
+  follows.forEach(f=>{ if(shouldRefetch(f)) enqueueFetch(f, false, fetchFirst(f)); });
 }, 5 * 60 * 1000);
 
 /* エラー一覧表示 */
@@ -5365,6 +5403,7 @@ async function reconcileFromChromeStorage(){
           date: p.date ? new Date(p.date) : null
         })).filter(p => !p.date || !isNaN(p.date.getTime()));
         f.lastFetched = bg.lastFetched;
+        clearFail(f);
         f.error = bg.error !== undefined ? bg.error : f.error;
         if(bg.name) f.name = bg.name;
         changed = true;
@@ -5449,13 +5488,13 @@ if(follows.length){
   // （取得待ちが数百件あると、一覧の最後にある新規登録分が十数分後まで後回しになっていたため）
   const due = follows.filter(f => shouldRefetch(f));
   // 順番: 一度も取得していない（登録直後）→ 動画0件のまま → それ以外
-  const rank = f => !f.lastFetched && neverFetched(f) ? 0 : neverFetched(f) ? 1 : 2;
+  const rank = f => !fetchFirst(f) ? 2 : !f.lastFetched ? 0 : 1;
   const toFetch = due.map((f, i) => [rank(f), i, f]).sort((x, y) => x[0] - y[0] || x[1] - y[1]).map(x => x[2]);
   let idx = 0;
   function scheduleNext(){
     if(idx >= toFetch.length) return;
     const f = toFetch[idx++];
-    enqueueFetch(f, false, neverFetched(f));
+    enqueueFetch(f, false, fetchFirst(f));
     setTimeout(scheduleNext, 2000);
   }
   setTimeout(scheduleNext, 1000);

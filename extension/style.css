@@ -865,6 +865,8 @@ a.fc-name:hover{color:var(--accent);text-decoration:underline;}
   padding:2px 6px;border-radius:4px;}
 .tl-dur[data-live="true"]{background:#C62828;color:#fff;font-weight:700;}
 .tl-dur[data-upcoming="true"]{background:var(--accent);color:#fff;font-weight:700;}
+/* スマホの新着順は幅が狭く題名が読めなくなるため「予定」だけにする */
+@media(max-width:640px){.tl-tbd{display:none}}
 .tl-dur[data-live-archive="true"]{background:var(--tag-bg);color:var(--text-faint);}
 .tl-dur[data-short="true"]{background:#EDEAF5;color:#5A4C86;border-color:#D6CFE8;}
 .tl-day-label{
